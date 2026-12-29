@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Siteworks — 2D Construction Site Game</title>
+    <link rel="stylesheet" href="./css/main.css" />
+    <link rel="stylesheet" href="./css/hud.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <canvas id="game-canvas" aria-label="2D Construction Site Game Canvas"></canvas>
+
+      <!-- Active Gameplay HUD -->
+      <div id="hud-root" class="hud-layer" aria-live="polite">
+        <header class="hud-top">
+          <!-- Site Progress & Shift Info -->
+          <section class="hud-card hud-site-card">
+            <div class="brand-row">
+              <span class="hazard-badge" aria-hidden="true"></span>
+              <div>
+                <h1 class="brand-title">SITEWORKS</h1>
+                <p id="hud-site-name" class="site-subtitle">Site 1 — Timber Workshop</p>
+              </div>
+              <span id="hud-clock" class="shift-clock" title="Shift elapsed time">00:00</span>
+            </div>
+            <div class="progress-wrap">
+              <div class="progress-meta">
+                <span id="hud-phase-label">Phase: Foundation</span>
+                <strong id="hud-progress-pct">0%</strong>
+              </div>
+              <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hud-progress-bar-track">
+                <div id="hud-progress-fill" class="progress-fill"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Resources & Controls -->
+          <section class="hud-top-right">
+            <div class="hud-card hud-stats-row">
+              <div class="stat-chip stat-cash" title="Site Budget">
+                <span class="stat-label">BUDGET</span>
+                <strong id="hud-cash">$320</strong>
+              </div>
+              <div class="stat-chip" title="Active Crew Size">
+                <span class="stat-label">CREW</span>
+                <strong id="hud-crew">3</strong>
+              </div>
+            </div>
+
+            <div class="hud-card hud-materials-row" id="hud-materials">
+              <div class="mat-chip" data-mat="concrete" title="Concrete in yard">
+                <span class="mat-dot dot-concrete"></span>
+                <strong id="hud-mat-concrete">0</strong>
+              </div>
+              <div class="mat-chip" data-mat="timber" title="Timber in yard">
+                <span class="mat-dot dot-timber"></span>
+                <strong id="hud-mat-timber">0</strong>
+              </div>
+              <div class="mat-chip" data-mat="brick" title="Bricks in yard">
+                <span class="mat-dot dot-brick"></span>
+                <strong id="hud-mat-brick">0</strong>
+              </div>
+              <div class="mat-chip" data-mat="steel" title="Steel beams in yard">
+                <span class="mat-dot dot-steel"></span>
+                <strong id="hud-mat-steel">0</strong>
+              </div>
+            </div>
+
+            <div class="hud-icon-group">
+              <button id="btn-speed" class="hud-icon-btn" type="button" title="Toggle Game Speed (1x / 2x)">1x</button>
+              <button id="btn-audio" class="hud-icon-btn" type="button" title="Toggle Sound" aria-pressed="true">SFX</button>
+              <button id="btn-pause" class="hud-icon-btn" type="button" title="Pause / Resume (P)" aria-pressed="false">||</button>
+            </div>
+          </section>
+        </header>
+
+        <!-- Toast feedback banner -->
+        <div id="hud-toast" class="hud-toast" role="status" aria-hidden="true"></div>
+
+        <!-- Bottom Action Dock -->
+        <footer class="hud-bottom">
+          <div class="hud-card hud-dock">
+            <button id="btn-hire" class="action-btn action-primary" type="button">
+              <span class="btn-title">Hire Worker</span>
+              <span id="hire-cost" class="btn-sub">$120</span>
+            </button>
+            <button id="btn-delivery" class="action-btn" type="button">
+              <span class="btn-title">Order Supply</span>
+              <span id="delivery-cost" class="btn-sub">$40</span>
+            </button>
+            <button id="btn-reset" class="action-btn action-ghost" type="button" title="Restart current site">
+              <span class="btn-title">Restart</span>
+              <span class="btn-sub">Site</span>
+            </button>
+          </div>
+          <div id="hud-carry-pill" class="carry-pill hidden">
+            <span id="carry-dot" class="mat-dot"></span>
+            <span id="carry-label">Carrying Timber</span>
+          </div>
+          <p class="controls-hint">
+            <kbd>WASD</kbd>/<kbd>Arrows</kbd> or Click to move &nbsp;•&nbsp; <kbd>E</kbd>/<kbd>Space</kbd> interact &nbsp;•&nbsp; <kbd>P</kbd> pause
+          </p>
+        </footer>
+      </div>
+
+      <!-- Start Overlay -->
+      <div id="overlay-start" class="overlay-backdrop">
+        <div class="overlay-card">
+          <div class="hazard-stripe"></div>
+          <div class="overlay-body">
+            <p class="overlay-eyebrow">CONSTRUCTION SIM</p>
+            <h2 class="overlay-title">SITEWORKS</h2>
+            <p class="overlay-desc">
+              Haul concrete, timber, brick, and steel to the blueprint zones. Lead your crew to finish the build before the shift wraps.
+            </p>
+            <div class="overlay-legend">
+              <span><i class="legend-dot dot-player"></i> You (Foreman)</span>
+              <span><i class="legend-dot dot-worker"></i> AI Crew</span>
+              <span><i class="legend-dot dot-zone"></i> Build Zone</span>
+            </div>
+            <button id="btn-start" class="overlay-cta" type="button">Start Shift</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="overlay-pause" class="overlay-backdrop hidden">
+        <div class="overlay-card overlay-compact">
+          <div class="hazard-stripe"></div>
+          <div class="overlay-body">
+            <p class="overlay-eyebrow">SHIFT ON HOLD</p>
+            <h2 class="overlay-title">PAUSED</h2>
+            <div class="overlay-actions">
+              <button id="btn-resume" class="overlay-cta" type="button">Resume</button>
+              <button id="btn-pause-restart" class="overlay-secondary" type="button">Restart Site</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Complete Overlay -->
+      <div id="overlay-complete" class="overlay-backdrop hidden">
+        <div class="overlay-card overlay-compact">
+          <div class="hazard-stripe hazard-complete"></div>
+          <div class="overlay-body">
+            <p class="overlay-eyebrow">INSPECTION PASSED</p>
+            <h2 id="complete-title" class="overlay-title">SITE COMPLETE</h2>
+            <div class="complete-stats">
+              <div>
+                <span class="stat-label">SHIFT TIME</span>
+                <strong id="complete-time">00:00</strong>
+              </div>
+              <div>
+                <span class="stat-label">FINAL BUDGET</span>
+                <strong id="complete-cash">$0</strong>
+              </div>
+              <div>
+                <span class="stat-label">CREW</span>
+                <strong id="complete-crew">0</strong>
+              </div>
+            </div>
+            <div class="overlay-actions">
+              <button id="btn-next-site" class="overlay-cta" type="button">Next Site</button>
+              <button id="btn-replay-site" class="overlay-secondary" type="button">Replay</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

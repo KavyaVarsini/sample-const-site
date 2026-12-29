@@ -1,0 +1,489 @@
+import { MATERIALS, PALETTE } from '../core/config.js';
+import { roundRect } from './siteRenderer.js';
+
+/**
+ * Renders blueprint build zones, material pallets, workers, player foreman,
+ * carried crates, particles, and floating feedback text.
+ */
+export function drawBuildZones(ctx, state) {
+  const carrying = state.player.carrying;
+  const pulse = 0.5 + 0.5 * Math.sin(state.worldTime * 6);
+
+  for (const zone of state.zones) {
+    const meta = zone.meta;
+    const isMatch = carrying === zone.materialType && zone.wantsDropoff;
+
+    ctx.save();
+    // Base blueprint pad
+    if (zone.completed) {
+      drawCompletedStructure(ctx, zone);
+    } else {
+      ctx.fillStyle = isMatch
+        ? `rgba(56, 189, 248, ${0.24 + pulse * 0.16})`
+        : PALETTE.blueprintBg;
+      roundRect(ctx, zone.rectX, zone.rectY, zone.width, zone.height, 8);
+      ctx.fill();
+
+      // Partial construction visual scaled by progress
+      if (zone.progress > 0.01) {
+        ctx.save();
+        roundRect(ctx, zone.rectX, zone.rectY, zone.width, zone.height, 8);
+        ctx.clip();
+        drawPartialStructure(ctx, zone, zone.progress);
+        ctx.restore();
+      }
+
+      // Dashed architectural outline
+      ctx.strokeStyle = isMatch
+        ? '#38bdf8'
+        : zone.isReadyToBuild
+          ? '#fbbf24'
+          : PALETTE.blueprintLine;
+      ctx.lineWidth = isMatch ? 3.5 : 2.2;
+      ctx.setLineDash([10, 6]);
+      roundRect(ctx, zone.rectX, zone.rectY, zone.width, zone.height, 8);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Corner registration marks
+      drawCornerTicks(ctx, zone.rectX, zone.rectY, zone.width, zone.height, isMatch ? '#e0f2fe' : '#60a5fa');
+    }
+
+    // Flash highlight on deposit / completion
+    if (zone.flashTimer > 0) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${zone.flashTimer * 0.55})`;
+      roundRect(ctx, zone.rectX, zone.rectY, zone.width, zone.height, 8);
+      ctx.fill();
+    }
+
+    // Zone HUD badge centered on footprint
+    drawZoneBadge(ctx, zone, meta, isMatch);
+    ctx.restore();
+  }
+}
+
+function drawPartialStructure(ctx, zone, progress) {
+  const { rectX: x, rectY: y, width: w, height: h, visual } = zone;
+  const fillW = w * progress;
+
+  if (visual === 'foundation') {
+    ctx.fillStyle = '#9aa3ad';
+    ctx.fillRect(x, y, fillW, h);
+    // Rebar grid preview
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
+    ctx.lineWidth = 1.5;
+    for (let gx = x + 16; gx < x + w; gx += 22) {
+      ctx.beginPath();
+      ctx.moveTo(gx, y + 6);
+      ctx.lineTo(gx, y + h - 6);
+      ctx.stroke();
+    }
+  } else if (visual === 'timber') {
+    ctx.fillStyle = 'rgba(199, 139, 71, 0.55)';
+    ctx.fillRect(x, y, fillW, h);
+    ctx.fillStyle = '#8a5923';
+    for (let tx = x + 8; tx < x + fillW; tx += 22) {
+      ctx.fillRect(tx, y + 6, 8, h - 12);
+    }
+    ctx.fillRect(x, y + 8, fillW, 7);
+    ctx.fillRect(x, y + h - 15, fillW, 7);
+  } else if (visual === 'brick') {
+    ctx.fillStyle = '#b94a36';
+    ctx.fillRect(x, y, fillW, h);
+    ctx.strokeStyle = 'rgba(241, 232, 224, 0.45)';
+    ctx.lineWidth = 1.2;
+    for (let by = y + 12; by < y + h; by += 12) {
+      ctx.beginPath();
+      ctx.moveTo(x, by);
+      ctx.lineTo(x + fillW, by);
+      ctx.stroke();
+    }
+  } else {
+    // Steel frame
+    ctx.fillStyle = 'rgba(65, 97, 130, 0.55)';
+    ctx.fillRect(x, y, fillW, h);
+    ctx.strokeStyle = '#3b658f';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(x + 4, y + 4, Math.max(0, fillW - 8), h - 8);
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let sx = x; sx < x + fillW; sx += 34) {
+      ctx.moveTo(sx, y + 4);
+      ctx.lineTo(Math.min(x + fillW, sx + 34), y + h - 4);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawCompletedStructure(ctx, zone) {
+  const { rectX: x, rectY: y, width: w, height: h, visual } = zone;
+
+  // Ground shadow
+  ctx.fillStyle = PALETTE.shadow;
+  roundRect(ctx, x + 6, y + 7, w, h, 8);
+  ctx.fill();
+
+  if (visual === 'foundation') {
+    ctx.fillStyle = '#a8b0b9';
+    roundRect(ctx, x, y, w, h, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#68737f';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.5, y + 10);
+    ctx.lineTo(x + w * 0.5, y + h - 10);
+    ctx.moveTo(x + 10, y + h * 0.5);
+    ctx.lineTo(x + w - 10, y + h * 0.5);
+    ctx.stroke();
+  } else if (visual === 'timber') {
+    ctx.fillStyle = '#c98e49';
+    roundRect(ctx, x, y, w, h, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#7c4d1a';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(110, 66, 20, 0.35)';
+    ctx.lineWidth = 2;
+    for (let py = y + 16; py < y + h; py += 16) {
+      ctx.beginPath();
+      ctx.moveTo(x + 6, py);
+      ctx.lineTo(x + w - 6, py);
+      ctx.stroke();
+    }
+  } else if (visual === 'brick') {
+    ctx.fillStyle = '#bf4f3a';
+    roundRect(ctx, x, y, w, h, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#7c2d1d';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(245, 229, 220, 0.35)';
+    ctx.lineWidth = 1.3;
+    for (let py = y + 14; py < y + h; py += 14) {
+      ctx.beginPath();
+      ctx.moveTo(x + 4, py);
+      ctx.lineTo(x + w - 4, py);
+      ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = '#4e769c';
+    roundRect(ctx, x, y, w, h, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#253f59';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(186, 222, 255, 0.55)';
+    ctx.lineWidth = 3;
+    for (let sx = x + 22; sx < x + w; sx += 32) {
+      ctx.beginPath();
+      ctx.moveTo(sx, y + 6);
+      ctx.lineTo(sx, y + h - 6);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawCornerTicks(ctx, x, y, w, h, color) {
+  const len = 10;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  // TL
+  ctx.moveTo(x, y + len); ctx.lineTo(x, y); ctx.lineTo(x + len, y);
+  // TR
+  ctx.moveTo(x + w - len, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + len);
+  // BL
+  ctx.moveTo(x, y + h - len); ctx.lineTo(x, y + h); ctx.lineTo(x + len, y + h);
+  // BR
+  ctx.moveTo(x + w - len, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - len);
+  ctx.stroke();
+}
+
+function drawZoneBadge(ctx, zone, meta, isMatch) {
+  const cx = zone.x;
+  const cy = zone.y;
+
+  const badgeW = Math.min(zone.width - 14, 152);
+  const badgeH = zone.completed ? 26 : 44;
+  const bx = cx - badgeW / 2;
+  const by = cy - badgeH / 2;
+
+  ctx.fillStyle = zone.completed
+    ? 'rgba(20, 83, 45, 0.88)'
+    : isMatch
+      ? 'rgba(12, 74, 110, 0.92)'
+      : 'rgba(19, 25, 33, 0.82)';
+  roundRect(ctx, bx, by, badgeW, badgeH, 7);
+  ctx.fill();
+
+  ctx.font = '700 11px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = zone.completed ? '#bbf7d0' : '#f8fafc';
+  ctx.fillText(zone.completed ? `${zone.name} ✓` : zone.name, cx, by + 16);
+
+  if (zone.completed) return;
+
+  // Material requirement & progress bar
+  ctx.font = '700 10px "Consolas", monospace';
+  ctx.fillStyle = meta.accent;
+  ctx.fillText(
+    `${meta.short} ${zone.delivered}/${zone.required}  •  ${Math.round(zone.progress * 100)}%`,
+    cx,
+    by + 30
+  );
+
+  const barW = badgeW - 18;
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  roundRect(ctx, cx - barW / 2, by + 35, barW, 5, 3);
+  ctx.fill();
+
+  ctx.fillStyle = zone.isReadyToBuild ? '#fbbf24' : meta.accent;
+  roundRect(ctx, cx - barW / 2, by + 35, barW * zone.progress, 5, 3);
+  ctx.fill();
+}
+
+export function drawPallets(ctx, state) {
+  for (const pallet of state.pallets) {
+    const meta = pallet.meta;
+    const scale = 1 + pallet.pulseTimer * 0.28;
+    const nearPlayer = state.player.distanceTo(pallet) <= pallet.radius + state.player.radius + 36;
+
+    ctx.save();
+    ctx.translate(pallet.x, pallet.y);
+    ctx.scale(scale, scale);
+
+    // Highlight ring if player can pick up
+    if (nearPlayer && !state.player.carrying && pallet.quantity > 0 && state.mode === 'playing') {
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.lineWidth = 3;
+      roundRect(ctx, -38, -29, 76, 58, 10);
+      ctx.stroke();
+    }
+
+    // Shadow & wooden pallet slats
+    ctx.fillStyle = PALETTE.shadow;
+    roundRect(ctx, -30, -21, 66, 50, 5);
+    ctx.fill();
+
+    ctx.fillStyle = '#9c7143';
+    roundRect(ctx, -33, -25, 66, 50, 5);
+    ctx.fill();
+    ctx.strokeStyle = '#684723';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    for (let sy = -15; sy <= 15; sy += 10) {
+      ctx.beginPath();
+      ctx.moveTo(-31, sy);
+      ctx.lineTo(31, sy);
+      ctx.stroke();
+    }
+
+    // Stacked material visual items based on quantity
+    const visible = Math.min(6, pallet.quantity);
+    for (let i = 0; i < visible; i += 1) {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      const ix = -22 + col * 17;
+      const iy = -14 + row * 14;
+      drawMaterialIcon(ctx, pallet.type, ix, iy, 14, 11);
+    }
+
+    // Quantity pill
+    ctx.fillStyle = pallet.quantity > 0 ? 'rgba(17, 24, 39, 0.9)' : 'rgba(127, 29, 29, 0.92)';
+    roundRect(ctx, 10, -32, 28, 16, 8);
+    ctx.fill();
+    ctx.fillStyle = pallet.quantity > 0 ? '#f8fafc' : '#fecaca';
+    ctx.font = '700 10px "Consolas", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(pallet.quantity), 24, -20);
+
+    // Label below pallet
+    ctx.fillStyle = 'rgba(30, 36, 44, 0.8)';
+    ctx.font = '700 10px "Segoe UI", sans-serif';
+    ctx.fillText(meta.short, 0, 36);
+
+    ctx.restore();
+  }
+}
+
+export function drawMaterialIcon(ctx, type, x, y, w = 16, h = 12) {
+  const meta = MATERIALS[type];
+  ctx.fillStyle = meta.color;
+  ctx.strokeStyle = meta.dark;
+  ctx.lineWidth = 1.4;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeRect(x, y, w, h);
+
+  if (type === 'timber') {
+    ctx.strokeStyle = meta.accent;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y + h * 0.5);
+    ctx.lineTo(x + w - 2, y + h * 0.5);
+    ctx.stroke();
+  } else if (type === 'brick') {
+    ctx.strokeStyle = '#f3d8cf';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(x, y + h * 0.5);
+    ctx.lineTo(x + w, y + h * 0.5);
+    ctx.moveTo(x + w * 0.5, y);
+    ctx.lineTo(x + w * 0.5, y + h * 0.5);
+    ctx.stroke();
+  } else if (type === 'steel') {
+    ctx.fillStyle = meta.accent;
+    ctx.fillRect(x + 1, y + 2, w - 2, 2.5);
+    ctx.fillRect(x + 1, y + h - 4.5, w - 2, 2.5);
+  } else {
+    ctx.fillStyle = meta.accent;
+    ctx.fillRect(x + 3, y + 3, w - 6, 3);
+  }
+}
+
+export function drawPointerMarker(ctx, input, state) {
+  if (!input.pointerTarget || state.mode !== 'playing') return;
+  const pt = input.pointerTarget;
+  const pulse = 0.5 + 0.5 * Math.sin(state.worldTime * 8);
+  ctx.save();
+  ctx.strokeStyle = `rgba(59, 130, 246, ${0.45 + pulse * 0.45})`;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, 10 + pulse * 5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawWorkers(ctx, state) {
+  const all = [...state.workers, state.player].sort((a, b) => a.y - b.y);
+  for (const w of all) {
+    drawWorker(ctx, w, state.worldTime);
+  }
+}
+
+function drawWorker(ctx, worker, worldTime) {
+  const bob = worker.isMoving ? Math.sin(worker.walkPhase) * 2.2 : Math.sin(worldTime * 2 + worker.id) * 0.5;
+  const swing = worker.isMoving ? Math.sin(worker.walkPhase) * 5 : 0;
+  const hammerOffset = worker.isHammering ? Math.sin(worker.hammerTimer) * 7 : 0;
+
+  ctx.save();
+  ctx.translate(worker.x, worker.y);
+
+  // Player selection ring
+  if (worker.isPlayer) {
+    ctx.strokeStyle = 'rgba(59, 130, 246, 0.85)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 20, 12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Contact shadow
+  ctx.fillStyle = PALETTE.shadow;
+  ctx.beginPath();
+  ctx.ellipse(2, 8, 13, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(0, bob);
+  ctx.rotate(worker.facing - Math.PI * 0.5);
+
+  // Shoulders / hi-vis vest torso
+  ctx.fillStyle = worker.vestColor;
+  ctx.strokeStyle = 'rgba(20, 24, 30, 0.6)';
+  ctx.lineWidth = 1.6;
+  roundRect(ctx, -13, -7, 26, 15, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  // Reflective vest stripes
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.fillRect(-9, -6, 3, 13);
+  ctx.fillRect(6, -6, 3, 13);
+
+  // Arms
+  ctx.fillStyle = PALETTE.skin;
+  ctx.beginPath();
+  ctx.arc(-12, 6 + swing * 0.6, 4.5, 0, Math.PI * 2);
+  ctx.arc(12, 6 - swing * 0.6 + hammerOffset * 0.5, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tiny hammer while building
+  if (worker.isHammering) {
+    ctx.save();
+    ctx.translate(13, 8 + hammerOffset * 0.6);
+    ctx.rotate(-0.4 + hammerOffset * 0.08);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-1.5, -2, 3, 12);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(-5, 7, 10, 5);
+    ctx.restore();
+  }
+
+  // Hardhat
+  ctx.fillStyle = worker.hatColor;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(0, -1, 10.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Hardhat brim & center ridge
+  ctx.fillStyle = worker.hatColor;
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 9.5, 4.5, 0, 0, Math.PI);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.fillRect(-2, -9, 4, 11);
+
+  // Carried material crate rendered clearly in front of the worker
+  if (worker.carrying) {
+    drawMaterialIcon(ctx, worker.carrying, -10, 8, 20, 14);
+  }
+
+  ctx.restore();
+
+  // Subtle name tag for player / hired crew
+  ctx.font = '700 10px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = worker.isPlayer ? '#dbeafe' : 'rgba(248, 250, 252, 0.9)';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.lineWidth = 3;
+  const tag = worker.isPlayer ? 'YOU' : worker.name;
+  ctx.strokeText(tag, 0, -21 + bob);
+  ctx.fillText(tag, 0, -21 + bob);
+
+  ctx.restore();
+}
+
+export function drawEffects(ctx, state) {
+  for (const p of state.particles) {
+    ctx.save();
+    ctx.globalAlpha = p.alpha;
+    ctx.fillStyle = p.color;
+    if (p.shape === 'square') {
+      ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+    } else {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.font = '800 13px "Segoe UI", sans-serif';
+  for (const t of state.floatingTexts) {
+    ctx.globalAlpha = t.alpha;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.lineWidth = 3;
+    ctx.strokeText(t.text, t.x, t.y);
+    ctx.fillStyle = t.color;
+    ctx.fillText(t.text, t.x, t.y);
+  }
+  ctx.restore();
+}

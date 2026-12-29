@@ -1,0 +1,161 @@
+import { MATERIALS } from '../core/config.js';
+
+function formatClock(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+/**
+ * DOM HUD controller subscribed to GameState snapshots and EventBus notifications.
+ */
+export class HUDController {
+  constructor({ eventBus, actions }) {
+    this.events = eventBus;
+    this.actions = actions;
+    this.toastTimer = 0;
+
+    this.el = {
+      siteName: document.getElementById('hud-site-name'),
+      clock: document.getElementById('hud-clock'),
+      phaseLabel: document.getElementById('hud-phase-label'),
+      progressPct: document.getElementById('hud-progress-pct'),
+      progressTrack: document.getElementById('hud-progress-bar-track'),
+      progressFill: document.getElementById('hud-progress-fill'),
+      cash: document.getElementById('hud-cash'),
+      crew: document.getElementById('hud-crew'),
+      matConcrete: document.getElementById('hud-mat-concrete'),
+      matTimber: document.getElementById('hud-mat-timber'),
+      matBrick: document.getElementById('hud-mat-brick'),
+      matSteel: document.getElementById('hud-mat-steel'),
+      hireBtn: document.getElementById('btn-hire'),
+      hireCost: document.getElementById('hire-cost'),
+      deliveryBtn: document.getElementById('btn-delivery'),
+      deliveryCost: document.getElementById('delivery-cost'),
+      resetBtn: document.getElementById('btn-reset'),
+      speedBtn: document.getElementById('btn-speed'),
+      audioBtn: document.getElementById('btn-audio'),
+      pauseBtn: document.getElementById('btn-pause'),
+      carryPill: document.getElementById('hud-carry-pill'),
+      carryDot: document.getElementById('carry-dot'),
+      carryLabel: document.getElementById('carry-label'),
+      toast: document.getElementById('hud-toast'),
+      overlayStart: document.getElementById('overlay-start'),
+      overlayPause: document.getElementById('overlay-pause'),
+      overlayComplete: document.getElementById('overlay-complete'),
+      completeTitle: document.getElementById('complete-title'),
+      completeTime: document.getElementById('complete-time'),
+      completeCash: document.getElementById('complete-cash'),
+      completeCrew: document.getElementById('complete-crew'),
+      btnStart: document.getElementById('btn-start'),
+      btnResume: document.getElementById('btn-resume'),
+      btnPauseRestart: document.getElementById('btn-pause-restart'),
+      btnNextSite: document.getElementById('btn-next-site'),
+      btnReplaySite: document.getElementById('btn-replay-site'),
+    };
+
+    this._bindButtons();
+    this._bindEvents();
+  }
+
+  _bindButtons() {
+    this.el.btnStart.addEventListener('click', () => this.actions.start());
+    this.el.btnResume.addEventListener('click', () => this.actions.togglePause());
+    this.el.btnPauseRestart.addEventListener('click', () => this.actions.restart());
+    this.el.btnNextSite.addEventListener('click', () => this.actions.nextSite());
+    this.el.btnReplaySite.addEventListener('click', () => this.actions.restart());
+
+    this.el.hireBtn.addEventListener('click', () => this.actions.hireWorker());
+    this.el.deliveryBtn.addEventListener('click', () => this.actions.orderSupply());
+    this.el.resetBtn.addEventListener('click', () => this.actions.restart());
+    this.el.pauseBtn.addEventListener('click', () => this.actions.togglePause());
+    this.el.speedBtn.addEventListener('click', () => {
+      const next = this.actions.toggleSpeed();
+      this.el.speedBtn.textContent = `${next}x`;
+      this.el.speedBtn.classList.toggle('is-active', next > 1);
+    });
+    this.el.audioBtn.addEventListener('click', () => {
+      const enabled = this.actions.toggleAudio();
+      this.el.audioBtn.textContent = enabled ? 'SFX' : 'OFF';
+      this.el.audioBtn.setAttribute('aria-pressed', String(enabled));
+      this.el.audioBtn.classList.toggle('is-active', !enabled);
+    });
+  }
+
+  _bindEvents() {
+    this.events.on('state:loaded', (snap) => this.sync(snap));
+    this.events.on('state:changed', (snap) => this.sync(snap));
+    this.events.on('state:complete', (snap) => this.sync(snap));
+    this.events.on('hud:toast', (msg) => this.showToast(msg));
+  }
+
+  sync(snap) {
+    const pct = Math.round(snap.progress * 100);
+    this.el.siteName.textContent = snap.siteName;
+    this.el.clock.textContent = formatClock(snap.elapsed);
+    this.el.phaseLabel.textContent = snap.phaseLabel;
+    this.el.progressPct.textContent = `${pct}%`;
+    this.el.progressFill.style.width = `${pct}%`;
+    this.el.progressTrack.setAttribute('aria-valuenow', String(pct));
+
+    this.el.cash.textContent = `$${snap.cash}`;
+    this.el.crew.textContent = String(snap.crewCount);
+
+    this.el.matConcrete.textContent = String(snap.materials.concrete ?? 0);
+    this.el.matTimber.textContent = String(snap.materials.timber ?? 0);
+    this.el.matBrick.textContent = String(snap.materials.brick ?? 0);
+    this.el.matSteel.textContent = String(snap.materials.steel ?? 0);
+
+    this.el.hireCost.textContent = snap.crewCount >= 9 ? 'MAX' : `$${snap.hireCost}`;
+    this.el.hireBtn.disabled = snap.mode !== 'playing' || !snap.canHire;
+    this.el.deliveryCost.textContent = `$${snap.deliveryCost}`;
+    this.el.deliveryBtn.disabled = snap.mode !== 'playing' || !snap.canOrder;
+
+    // Carry status pill
+    if (snap.carrying && MATERIALS[snap.carrying]) {
+      const mat = MATERIALS[snap.carrying];
+      this.el.carryPill.classList.remove('hidden');
+      this.el.carryDot.className = `mat-dot dot-${mat.id}`;
+      this.el.carryLabel.textContent = `Carrying ${mat.label} — drop at blue zone`;
+    } else {
+      this.el.carryPill.classList.add('hidden');
+    }
+
+    // Overlays
+    this.el.overlayStart.classList.toggle('hidden', snap.mode !== 'title');
+    this.el.overlayPause.classList.toggle('hidden', snap.mode !== 'paused');
+    this.el.overlayComplete.classList.toggle('hidden', snap.mode !== 'complete');
+
+    this.el.pauseBtn.setAttribute('aria-pressed', String(snap.mode === 'paused'));
+    this.el.pauseBtn.classList.toggle('is-active', snap.mode === 'paused');
+
+    if (snap.mode === 'complete') {
+      this.el.completeTitle.textContent = 'SITE COMPLETE';
+      this.el.completeTime.textContent = formatClock(snap.elapsed);
+      this.el.completeCash.textContent = `$${snap.cash}`;
+      this.el.completeCrew.textContent = String(snap.crewCount);
+    }
+  }
+
+  updateClock(elapsed) {
+    this.el.clock.textContent = formatClock(elapsed);
+  }
+
+  showToast(message) {
+    this.el.toast.textContent = message;
+    this.el.toast.setAttribute('aria-hidden', 'false');
+    this.el.toast.classList.add('visible');
+    this.toastTimer = 2.4;
+  }
+
+  tick(realDt) {
+    if (this.toastTimer > 0) {
+      this.toastTimer -= realDt;
+      if (this.toastTimer <= 0) {
+        this.el.toast.classList.remove('visible');
+        this.el.toast.setAttribute('aria-hidden', 'true');
+      }
+    }
+  }
+}
