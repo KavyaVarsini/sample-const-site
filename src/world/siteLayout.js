@@ -1,8 +1,9 @@
 /**
- * Curated construction site layouts with clear flow:
- * West yard = Material staging pallets & delivery bay
- * Center/East = Active blueprint construction footprint + tower crane
- * North = Site office trailer & perimeter road
+ * Curated construction site layouts with visually distinct zones:
+ * - Admin & Safety Zone (NW): office trailer, briefing sign, windsock, generator
+ * - Storage & Material Yard (W): gravel pad, pallet bays, shipping container, pipe rack
+ * - Active Work Zone (Center): graded earth pit, blueprint build zones, scaffolding
+ * - Equipment & Staging Zone (E/SE): tower crane pad, excavator, dump truck, spoil mound
  */
 
 export const SITES = [
@@ -15,11 +16,40 @@ export const SITES = [
     deliveryBay: { x: 86, y: 548, width: 146, height: 82 },
     crane: { x: 1090, y: 215, armLength: 260 },
     office: { x: 96, y: 74, width: 158, height: 78 },
+    areas: {
+      admin: { x: 70, y: 58, width: 252, height: 112, label: 'SITE ADMIN' },
+      storage: { x: 70, y: 190, width: 184, height: 456, label: 'STORAGE YARD' },
+      workZone: { x: 374, y: 148, width: 626, height: 486, label: 'ACTIVE WORK ZONE' },
+      equipment: { x: 1020, y: 136, width: 184, height: 498, label: 'HEAVY EQUIPMENT' },
+    },
+    structures: [
+      { kind: 'container', x: 74, y: 198, width: 42, height: 118, color: '#2b5f8c', label: 'TOOL' },
+      { kind: 'unfinishedWing', x: 720, y: 78, width: 256, height: 58 },
+      { kind: 'scaffolding', x: 392, y: 168, width: 230, height: 18 },
+      { kind: 'scaffolding', x: 968, y: 312, width: 20, height: 170 },
+      { kind: 'pipeRack', x: 264, y: 325, width: 48, height: 86 },
+      { kind: 'spool', x: 286, y: 465, radius: 16 },
+      { kind: 'dirtMound', x: 1118, y: 492, rx: 52, ry: 34 },
+      { kind: 'portaPotty', x: 340, y: 76, width: 28, height: 28 },
+      { kind: 'generator', x: 268, y: 136, width: 34, height: 24 },
+      { kind: 'windsock', x: 392, y: 102 },
+    ],
+    machinery: [
+      { kind: 'excavator', x: 1102, y: 405, baseAngle: 0.45 },
+      { kind: 'dumpTruck', x: 1110, y: 585, angle: -Math.PI * 0.5 },
+      { kind: 'roller', x: 455, y: 108, angle: 0.08 },
+    ],
+    barricades: [
+      { x: 376, y: 152 },
+      { x: 996, y: 152 },
+      { x: 376, y: 626 },
+      { x: 996, y: 626 },
+    ],
     pallets: [
-      { type: 'concrete', x: 155, y: 252, quantity: 6, maxQuantity: 10 },
-      { type: 'timber', x: 155, y: 330, quantity: 6, maxQuantity: 10 },
-      { type: 'brick', x: 155, y: 408, quantity: 6, maxQuantity: 10 },
-      { type: 'steel', x: 155, y: 486, quantity: 5, maxQuantity: 10 },
+      { type: 'concrete', x: 164, y: 252, quantity: 6, maxQuantity: 10 },
+      { type: 'timber', x: 164, y: 330, quantity: 6, maxQuantity: 10 },
+      { type: 'brick', x: 164, y: 408, quantity: 6, maxQuantity: 10 },
+      { type: 'steel', x: 164, y: 486, quantity: 5, maxQuantity: 10 },
     ],
     zones: [
       {
@@ -78,12 +108,14 @@ export const SITES = [
     props: [
       { kind: 'cones', x: 325, y: 205 },
       { kind: 'cones', x: 325, y: 565 },
-      { kind: 'mixer', x: 350, y: 280 },
-      { kind: 'barrels', x: 1020, y: 565 },
-      { kind: 'tree', x: 1185, y: 92 },
-      { kind: 'tree', x: 1210, y: 650 },
-      { kind: 'tree', x: 40, y: 680 },
-      { kind: 'sign', x: 285, y: 115 },
+      { kind: 'mixer', x: 344, y: 278 },
+      { kind: 'barrels', x: 1052, y: 315 },
+      { kind: 'tree', x: 1236, y: 82 },
+      { kind: 'tree', x: 1242, y: 390 },
+      { kind: 'tree', x: 1228, y: 652 },
+      { kind: 'tree', x: 30, y: 295 },
+      { kind: 'tree', x: 38, y: 660 },
+      { kind: 'sign', x: 285, y: 94 },
     ],
   },
   {
@@ -95,11 +127,40 @@ export const SITES = [
     deliveryBay: { x: 86, y: 548, width: 146, height: 82 },
     crane: { x: 1085, y: 540, armLength: 290 },
     office: { x: 96, y: 74, width: 158, height: 78 },
+    areas: {
+      admin: { x: 70, y: 58, width: 252, height: 112, label: 'SITE ADMIN' },
+      storage: { x: 70, y: 190, width: 184, height: 456, label: 'STORAGE YARD' },
+      workZone: { x: 422, y: 144, width: 584, height: 496, label: 'HARBOR WORK ZONE' },
+      equipment: { x: 1022, y: 130, width: 186, height: 506, label: 'HEAVY EQUIPMENT' },
+    },
+    structures: [
+      { kind: 'container', x: 74, y: 198, width: 42, height: 118, color: '#8f3a2b', label: 'GEAR' },
+      { kind: 'unfinishedWing', x: 718, y: 74, width: 256, height: 56 },
+      { kind: 'scaffolding', x: 468, y: 150, width: 210, height: 16 },
+      { kind: 'scaffolding', x: 992, y: 356, width: 18, height: 132 },
+      { kind: 'pipeRack', x: 266, y: 325, width: 48, height: 86 },
+      { kind: 'spool', x: 292, y: 472, radius: 16 },
+      { kind: 'dirtMound', x: 1122, y: 274, rx: 52, ry: 34 },
+      { kind: 'portaPotty', x: 340, y: 76, width: 28, height: 28 },
+      { kind: 'generator', x: 268, y: 136, width: 34, height: 24 },
+      { kind: 'windsock', x: 392, y: 102 },
+    ],
+    machinery: [
+      { kind: 'excavator', x: 1110, y: 368, baseAngle: -1.1 },
+      { kind: 'dumpTruck', x: 1115, y: 190, angle: Math.PI * 0.5 },
+      { kind: 'roller', x: 486, y: 104, angle: -0.04 },
+    ],
+    barricades: [
+      { x: 426, y: 148 },
+      { x: 1002, y: 148 },
+      { x: 426, y: 634 },
+      { x: 1002, y: 634 },
+    ],
     pallets: [
-      { type: 'concrete', x: 155, y: 252, quantity: 7, maxQuantity: 12 },
-      { type: 'timber', x: 155, y: 330, quantity: 7, maxQuantity: 12 },
-      { type: 'brick', x: 155, y: 408, quantity: 7, maxQuantity: 12 },
-      { type: 'steel', x: 155, y: 486, quantity: 7, maxQuantity: 12 },
+      { type: 'concrete', x: 164, y: 252, quantity: 7, maxQuantity: 12 },
+      { type: 'timber', x: 164, y: 330, quantity: 7, maxQuantity: 12 },
+      { type: 'brick', x: 164, y: 408, quantity: 7, maxQuantity: 12 },
+      { type: 'steel', x: 164, y: 486, quantity: 7, maxQuantity: 12 },
     ],
     zones: [
       {
@@ -172,11 +233,13 @@ export const SITES = [
       { kind: 'cones', x: 325, y: 200 },
       { kind: 'cones', x: 325, y: 560 },
       { kind: 'mixer', x: 345, y: 470 },
-      { kind: 'barrels', x: 1030, y: 175 },
-      { kind: 'tree', x: 1190, y: 95 },
-      { kind: 'tree', x: 1205, y: 655 },
-      { kind: 'tree', x: 42, y: 685 },
-      { kind: 'sign', x: 285, y: 115 },
+      { kind: 'barrels', x: 1054, y: 446 },
+      { kind: 'tree', x: 1236, y: 84 },
+      { kind: 'tree', x: 1240, y: 392 },
+      { kind: 'tree', x: 1228, y: 655 },
+      { kind: 'tree', x: 30, y: 295 },
+      { kind: 'tree', x: 38, y: 665 },
+      { kind: 'sign', x: 285, y: 94 },
     ],
   },
 ];

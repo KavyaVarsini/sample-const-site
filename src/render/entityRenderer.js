@@ -67,49 +67,83 @@ function drawPartialStructure(ctx, zone, progress) {
   const fillW = w * progress;
 
   if (visual === 'foundation') {
+    // Timber formwork border around excavated pour
+    ctx.strokeStyle = '#8b5e34';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
+
+    // Wet concrete pour advancing across rebar mat
     ctx.fillStyle = '#9aa3ad';
     ctx.fillRect(x, y, fillW, h);
-    // Rebar grid preview
-    ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.fillRect(Math.max(x, x + fillW - 14), y, 14, h);
+
+    // Exposed steel rebar grid across the whole slab
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.42)';
+    ctx.lineWidth = 1.4;
     for (let gx = x + 16; gx < x + w; gx += 22) {
       ctx.beginPath();
       ctx.moveTo(gx, y + 6);
       ctx.lineTo(gx, y + h - 6);
       ctx.stroke();
     }
+    for (let gy = y + 18; gy < y + h; gy += 22) {
+      ctx.beginPath();
+      ctx.moveTo(x + 6, gy);
+      ctx.lineTo(x + w - 6, gy);
+      ctx.stroke();
+    }
   } else if (visual === 'timber') {
-    ctx.fillStyle = 'rgba(199, 139, 71, 0.55)';
+    // Decking subfloor
+    ctx.fillStyle = 'rgba(199, 139, 71, 0.56)';
     ctx.fillRect(x, y, fillW, h);
+    // Joists & top/bottom sill plates
     ctx.fillStyle = '#8a5923';
     for (let tx = x + 8; tx < x + fillW; tx += 22) {
-      ctx.fillRect(tx, y + 6, 8, h - 12);
+      ctx.fillRect(tx, y + 5, 7, h - 10);
     }
-    ctx.fillRect(x, y + 8, fillW, 7);
-    ctx.fillRect(x, y + h - 15, fillW, 7);
+    ctx.fillRect(x, y + 7, fillW, 7);
+    ctx.fillRect(x, y + h - 14, fillW, 7);
+    // Diagonal shear brace
+    ctx.strokeStyle = '#6f4216';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + 10, y + 12);
+    ctx.lineTo(Math.min(x + w - 10, x + fillW), y + h - 12);
+    ctx.stroke();
   } else if (visual === 'brick') {
     ctx.fillStyle = '#b94a36';
     ctx.fillRect(x, y, fillW, h);
-    ctx.strokeStyle = 'rgba(241, 232, 224, 0.45)';
+    // Staggered running-bond brick mortar lines
+    ctx.strokeStyle = 'rgba(245, 232, 224, 0.48)';
     ctx.lineWidth = 1.2;
-    for (let by = y + 12; by < y + h; by += 12) {
+    for (let row = 0, by = y + 12; by < y + h; row += 1, by += 12) {
       ctx.beginPath();
       ctx.moveTo(x, by);
       ctx.lineTo(x + fillW, by);
+      const offset = row % 2 === 0 ? 0 : 12;
+      for (let bx = x + offset; bx < x + fillW; bx += 24) {
+        ctx.moveTo(bx, by - 12);
+        ctx.lineTo(bx, by);
+      }
       ctx.stroke();
     }
   } else {
-    // Steel frame
-    ctx.fillStyle = 'rgba(65, 97, 130, 0.55)';
+    // Structural steel frame & cross-bracing
+    ctx.fillStyle = 'rgba(65, 97, 130, 0.5)';
     ctx.fillRect(x, y, fillW, h);
-    ctx.strokeStyle = '#3b658f';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(x + 4, y + 4, Math.max(0, fillW - 8), h - 8);
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#2d5278';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(x + 3, y + 3, Math.max(0, fillW - 6), h - 6);
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#7aa4cf';
     ctx.beginPath();
     for (let sx = x; sx < x + fillW; sx += 34) {
-      ctx.moveTo(sx, y + 4);
-      ctx.lineTo(Math.min(x + fillW, sx + 34), y + h - 4);
+      const next = Math.min(x + fillW, sx + 34);
+      ctx.moveTo(sx, y + 5);
+      ctx.lineTo(next, y + h - 5);
+      ctx.moveTo(next, y + 5);
+      ctx.lineTo(sx, y + h - 5);
     }
     ctx.stroke();
   }
@@ -124,20 +158,26 @@ function drawCompletedStructure(ctx, zone) {
   ctx.fill();
 
   if (visual === 'foundation') {
-    ctx.fillStyle = '#a8b0b9';
+    ctx.fillStyle = '#aeb6bf';
     roundRect(ctx, x, y, w, h, 6);
     ctx.fill();
-    ctx.strokeStyle = '#68737f';
+    ctx.strokeStyle = '#5f6b77';
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    // Control expansion joints & subtle highlight
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(x + w * 0.5, y + 10);
-    ctx.lineTo(x + w * 0.5, y + h - 10);
-    ctx.moveTo(x + 10, y + h * 0.5);
-    ctx.lineTo(x + w - 10, y + h * 0.5);
+    ctx.moveTo(x + w * 0.5, y + 8);
+    ctx.lineTo(x + w * 0.5, y + h - 8);
+    ctx.moveTo(x + 8, y + h * 0.5);
+    ctx.lineTo(x + w - 8, y + h * 0.5);
     ctx.stroke();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(x + 12, y + 12, 8, 8);
+    ctx.fillRect(x + w - 20, y + 12, 8, 8);
+    ctx.fillRect(x + 12, y + h - 20, 8, 8);
+    ctx.fillRect(x + w - 20, y + h - 20, 8, 8);
   } else if (visual === 'timber') {
     ctx.fillStyle = '#c98e49';
     roundRect(ctx, x, y, w, h, 6);
@@ -145,14 +185,17 @@ function drawCompletedStructure(ctx, zone) {
     ctx.strokeStyle = '#7c4d1a';
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(110, 66, 20, 0.35)';
+    ctx.strokeStyle = 'rgba(110, 66, 20, 0.36)';
     ctx.lineWidth = 2;
-    for (let py = y + 16; py < y + h; py += 16) {
+    for (let py = y + 14; py < y + h; py += 14) {
       ctx.beginPath();
       ctx.moveTo(x + 6, py);
       ctx.lineTo(x + w - 6, py);
       ctx.stroke();
     }
+    // Roof ridge beam
+    ctx.fillStyle = '#8b5722';
+    ctx.fillRect(x + 6, y + h * 0.5 - 3, w - 12, 6);
   } else if (visual === 'brick') {
     ctx.fillStyle = '#bf4f3a';
     roundRect(ctx, x, y, w, h, 6);
@@ -160,22 +203,27 @@ function drawCompletedStructure(ctx, zone) {
     ctx.strokeStyle = '#7c2d1d';
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(245, 229, 220, 0.35)';
-    ctx.lineWidth = 1.3;
-    for (let py = y + 14; py < y + h; py += 14) {
+    ctx.strokeStyle = 'rgba(245, 229, 220, 0.38)';
+    ctx.lineWidth = 1.2;
+    for (let row = 0, py = y + 14; py < y + h; row += 1, py += 14) {
       ctx.beginPath();
       ctx.moveTo(x + 4, py);
       ctx.lineTo(x + w - 4, py);
+      const offset = row % 2 === 0 ? 0 : 12;
+      for (let bx = x + 6 + offset; bx < x + w - 6; bx += 24) {
+        ctx.moveTo(bx, py - 14);
+        ctx.lineTo(bx, py);
+      }
       ctx.stroke();
     }
   } else {
-    ctx.fillStyle = '#4e769c';
+    ctx.fillStyle = '#4a7399';
     roundRect(ctx, x, y, w, h, 6);
     ctx.fill();
     ctx.strokeStyle = '#253f59';
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(186, 222, 255, 0.55)';
+    ctx.strokeStyle = 'rgba(196, 226, 255, 0.6)';
     ctx.lineWidth = 3;
     for (let sx = x + 22; sx < x + w; sx += 32) {
       ctx.beginPath();
@@ -183,6 +231,12 @@ function drawCompletedStructure(ctx, zone) {
       ctx.lineTo(sx, y + h - 6);
       ctx.stroke();
     }
+    // Corner gusset plates
+    ctx.fillStyle = '#1e3a5f';
+    ctx.fillRect(x + 4, y + 4, 12, 12);
+    ctx.fillRect(x + w - 16, y + 4, 12, 12);
+    ctx.fillRect(x + 4, y + h - 16, 12, 12);
+    ctx.fillRect(x + w - 16, y + h - 16, 12, 12);
   }
 }
 

@@ -1,6 +1,12 @@
 import { WORLD } from '../core/config.js';
 import { createSitePatterns } from './textures.js';
-import { drawSiteGround, drawTowerCrane } from './siteRenderer.js';
+import { BackgroundLayer } from './backgroundRenderer.js';
+import { drawDeliveryBay } from './siteRenderer.js';
+import {
+  drawMachinery,
+  drawTowerCrane,
+  drawAmbientEnvironment,
+} from './machineryRenderer.js';
 import {
   drawBuildZones,
   drawPallets,
@@ -10,21 +16,43 @@ import {
 } from './entityRenderer.js';
 
 /**
- * Orchestrates responsive DPR-aware Canvas2D sizing and layered scene rendering.
+ * Orchestrates responsive DPR-aware Canvas2D sizing (via ResizeObserver) and
+ * an organized multi-layer rendering pipeline:
+ *   Layer 0: Offscreen-cached static terrain, zones, roads, fences & structures
+ *   Layer 1: Delivery bay & animated supply truck
+ *   Layer 2: Blueprint build zones & material yard pallets
+ *   Layer 3: Animated heavy machinery & ground pointer marker
+ *   Layer 4: Depth-sorted crew workers & player foreman
+ *   Layer 5: Overhead sweeping tower crane & hook shadow
+ *   Layer 6: Ambient atmosphere (beacons, windsock, road traffic, clouds, dust)
+ *   Layer 7: Gameplay particles & floating text popups
  */
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.patterns = createSitePatterns(this.ctx);
-    this.transform = { scale: 1, offsetX: 0, offsetY: 0, width: 1280, height: 760 };
+    this.background = new BackgroundLayer(this.patterns);
+    this.transform = { scale: 1, offsetX: 0, offsetY: 0, width: WORLD.width, height: WORLD.height };
+
     this._onResize = this.resize.bind(this);
     window.addEventListener('resize', this._onResize);
+
+    this._resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
+      this._resizeObserver = new ResizeObserver(this._onResize);
+      this._resizeObserver.observe(canvas.parentElement);
+    }
+
     this.resize();
   }
 
   destroy() {
     window.removeEventListener('resize', this._onResize);
+    if (this._resizeObserver) {
+      this._resizeObserver.disconnect();
+      this._resizeObserver = null;
+    }
   }
 
   getTransform() {
@@ -32,15 +60,18 @@ export class Renderer {
   }
 
   resize() {
+    const parent = this.canvas.parentElement;
+    const width = Math.max(1, parent ? parent.clientWidth : window.innerWidth);
+    const height = Math.max(1, parent ? parent.clientHeight : window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+
     this.canvas.width = Math.round(width * dpr);
     this.canvas.height = Math.round(height * dpr);
     this.canvas.style.width = `${width}px`;
     this.canvas.style.height = `${height}px`;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    // Preserve full playable world inside any aspect ratio with crisp centering.
     const scale = Math.min(width / WORLD.width, height / WORLD.height);
     const offsetX = (width - WORLD.width * scale) * 0.5;
     const offsetY = (height - WORLD.height * scale) * 0.5;
@@ -51,8 +82,11 @@ export class Renderer {
     const { ctx } = this;
     const { scale, offsetX, offsetY, width, height } = this.transform;
 
-    // Warm dark backdrop fills any letterbox bands seamlessly
-    ctx.fillStyle = '#253122';
+    // Seamless lawn-tinted backdrop fills any aspect-ratio margin
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+    bgGrad.addColorStop(0, '#364d2d');
+    bgGrad.addColorStop(1, '#263422');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
     ctx.save();
@@ -64,13 +98,17 @@ export class Renderer {
     ctx.rect(0, 0, WORLD.width, WORLD.height);
     ctx.clip();
 
-    drawSiteGround(ctx, state, this.patterns);
-    drawBuildZones(ctx, state);
-    drawPallets(ctx, state);
-    drawPointerMarker(ctx, input, state);
-    drawWorkers(ctx, state);
-    drawTowerCrane(ctx, state);
-    drawEffects(ctx, state);
+    // Subtle outer frame polish
+    this.background.draw(ctx, state.site);     // Layer 0
+    drawDeliveryBay(ctx, state.site.deliveryBay, state); // Layer 1
+    drawBuildZones(ctx, state);                // Layer 2a
+    drawPallets(ctx, state);                   // Layer 2b
+    drawMachinery(ctx, state);                 // Layer 3a
+    drawPointerMarker(ctx, input, state);      // Layer 3b
+    drawWorkers(ctx, state);                   // Layer 4
+    drawTowerCrane(ctx, state);                // Layer 5
+    drawAmbientEnvironment(ctx, state);        // Layer 6
+    drawEffects(ctx, state);                   // Layer 7
 
     ctx.restore();
   }
