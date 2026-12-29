@@ -107,6 +107,18 @@ function bootstrap() {
       audio.unlock();
       state.unassignWorker(workerId);
     },
+    assignSelectedToZone(zoneId) {
+      audio.unlock();
+      const worker = state.getSelectedWorker();
+      if (!worker || worker.isPlayer) {
+        hud.showToast('Select an AI worker first to assign a task');
+        return;
+      }
+      const zone = state.zones.find((z) => z.zoneId === zoneId);
+      if (zone) {
+        state.assignWorkerToZone(worker, zone);
+      }
+    },
     toggleSpeed() {
       speedMultiplier = speedMultiplier === 1 ? 2 : 1;
       loop.setSpeed(speedMultiplier);

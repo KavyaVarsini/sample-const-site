@@ -278,19 +278,21 @@ export class Worker extends Entity {
 
   /**
    * Reusable autonomous task selector that prioritizes direct assignments,
-   * then role specialties, then build phase order and proximity.
+   * then required-role matches, then role specialties, build phase order, and proximity.
    */
   selectNextTask(zones, pallets) {
     const scoreZone = (zone) => {
       const priorityBonus = zone.zoneId === this.priorityZoneId ? -1000 : 0;
-      const specialtyBonus = this.hasSpecialtyFor(zone.materialType) ? -320 : 0;
+      const roleReqBonus =
+        zone.requiredRole && zone.requiredRole === this.role ? -520 : 0;
+      const specialtyBonus = this.hasSpecialtyFor(zone.materialType) ? -280 : 0;
       const phaseScore = zone.phase * 140;
-      return priorityBonus + specialtyBonus + phaseScore + zone.distanceTo(this) * 0.25;
+      return priorityBonus + roleReqBonus + specialtyBonus + phaseScore + zone.distanceTo(this) * 0.25;
     };
 
-    // 1. Prefer ready-to-build zones (specialty-weighted).
+    // 1. Prefer ready-to-build zones that this worker is eligible to execute!
     const readyZone = zones
-      .filter((z) => z.isReadyToBuild)
+      .filter((z) => z.isReadyToBuild && (!z.requiredRole || z.requiredRole === this.role || z.zoneId === this.priorityZoneId))
       .sort((a, b) => scoreZone(a) - scoreZone(b))[0];
 
     if (readyZone) {
@@ -299,7 +301,7 @@ export class Worker extends Entity {
       return true;
     }
 
-    // 2. Otherwise haul needed materials from a stocked pallet.
+    // 2. Otherwise haul needed materials from a stocked pallet (any role may haul).
     const candidateZones = zones
       .filter((z) => z.needsMoreMaterial)
       .sort((a, b) => scoreZone(a) - scoreZone(b));
@@ -314,6 +316,16 @@ export class Worker extends Entity {
         this.state = 'toPallet';
         return true;
       }
+    }
+
+    // 3. If nothing else is open, help pair up on a multi-worker ready zone without a strict role lock.
+    const helpZone = zones
+      .filter((z) => z.isReadyToBuild && !z.requiredRole)
+      .sort((a, b) => scoreZone(a) - scoreZone(b))[0];
+    if (helpZone) {
+      this.targetZone = helpZone;
+      this.state = 'building';
+      return true;
     }
 
     this.priorityZoneId = null;

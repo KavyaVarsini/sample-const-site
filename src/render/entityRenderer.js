@@ -87,8 +87,10 @@ export function drawBuildZones(ctx, state) {
       ctx.fill();
     }
 
-    // Zone HUD badge centered on footprint
-    drawZoneBadge(ctx, zone, meta, isMatch);
+    // Zone HUD badge centered on footprint with live requirement & blocker state
+    const activeActors = state.getActiveActorsAtZone ? state.getActiveActorsAtZone(zone) : [];
+    const taskStatus = zone.evaluateReadiness(activeActors);
+    drawZoneBadge(ctx, zone, meta, isMatch, taskStatus);
 
     // Assigned worker slot dots on bottom-right corner of incomplete zones
     if (!zone.completed && zone.maxWorkers > 0) {
@@ -320,46 +322,52 @@ function drawCornerTicks(ctx, x, y, w, h, color) {
   ctx.stroke();
 }
 
-function drawZoneBadge(ctx, zone, meta, isMatch) {
+function drawZoneBadge(ctx, zone, meta, isMatch, taskStatus) {
   const cx = zone.x;
   const cy = zone.y;
 
-  const badgeW = Math.min(zone.width - 14, 152);
-  const badgeH = zone.completed ? 26 : 44;
+  const badgeW = Math.min(zone.width - 14, 166);
+  const badgeH = zone.completed ? 26 : 56;
   const bx = cx - badgeW / 2;
   const by = cy - badgeH / 2;
 
   ctx.fillStyle = zone.completed
-    ? 'rgba(20, 83, 45, 0.88)'
+    ? 'rgba(20, 83, 45, 0.90)'
     : isMatch
-      ? 'rgba(12, 74, 110, 0.92)'
-      : 'rgba(19, 25, 33, 0.82)';
+      ? 'rgba(12, 74, 110, 0.94)'
+      : 'rgba(19, 25, 33, 0.85)';
   roundRect(ctx, bx, by, badgeW, badgeH, 7);
   ctx.fill();
 
   ctx.font = '700 11px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = zone.completed ? '#bbf7d0' : '#f8fafc';
-  ctx.fillText(zone.completed ? `${zone.name} ✓` : zone.name, cx, by + 16);
+  ctx.fillText(zone.completed ? `${zone.name} ✓` : zone.name, cx, by + 15);
 
   if (zone.completed) return;
 
-  // Material requirement & progress bar
-  ctx.font = '700 10px "Consolas", monospace';
+  // Compact requirements line: material + optional specialist role + crew count
+  const reqParts = [`${meta.short} ${zone.delivered}/${zone.required}`];
+  if (zone.requiredRoleMeta) reqParts.push(zone.requiredRoleMeta.shortLabel);
+  if (zone.requiredWorkers > 1) reqParts.push(`${zone.requiredWorkers} CREW`);
+  ctx.font = '700 9.5px "Consolas", monospace';
   ctx.fillStyle = meta.accent;
-  ctx.fillText(
-    `${meta.short} ${zone.delivered}/${zone.required}  •  ${Math.round(zone.progress * 100)}%`,
-    cx,
-    by + 30
-  );
+  ctx.fillText(reqParts.join(' • '), cx, by + 29);
+
+  // Live execution status (BUILDING / NEED MSN / NEED CON / NEED 2 CREW)
+  const statusText = taskStatus ? taskStatus.reason : 'READY';
+  const statusColor = taskStatus ? taskStatus.color : '#38bdf8';
+  ctx.font = '800 9px "Consolas", monospace';
+  ctx.fillStyle = statusColor;
+  ctx.fillText(`${statusText}  •  ${Math.round(zone.progress * 100)}%`, cx, by + 42);
 
   const barW = badgeW - 18;
   ctx.fillStyle = 'rgba(255,255,255,0.16)';
-  roundRect(ctx, cx - barW / 2, by + 35, barW, 5, 3);
+  roundRect(ctx, cx - barW / 2, by + 47, barW, 5, 3);
   ctx.fill();
 
-  ctx.fillStyle = zone.isReadyToBuild ? '#fbbf24' : meta.accent;
-  roundRect(ctx, cx - barW / 2, by + 35, barW * zone.progress, 5, 3);
+  ctx.fillStyle = taskStatus?.state === 'active' ? '#4ade80' : statusColor;
+  roundRect(ctx, cx - barW / 2, by + 47, barW * zone.progress, 5, 3);
   ctx.fill();
 }
 

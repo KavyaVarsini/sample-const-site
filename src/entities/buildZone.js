@@ -1,9 +1,9 @@
 import { Entity } from './entity.js';
-import { MATERIALS } from '../core/config.js';
+import { MATERIALS, WORKER_ROLES } from '../core/config.js';
 
 /**
- * Blueprint construction zone that accepts material deliveries and turns them
- * into completed structure progress when worked on by the player or AI crew.
+ * Blueprint construction task zone that enforces material, minimum worker count,
+ * and specialist role requirements before allowing progress to advance.
  */
 export class BuildZone extends Entity {
   constructor({
@@ -11,6 +11,8 @@ export class BuildZone extends Entity {
     name,
     phase = 1,
     materialType,
+    requiredRole = null,
+    requiredWorkers = 1,
     x,
     y,
     width,
@@ -24,6 +26,8 @@ export class BuildZone extends Entity {
     this.name = name;
     this.phase = phase;
     this.materialType = materialType;
+    this.requiredRole = requiredRole; // 'mason' | 'electrician' | 'laborer' | null
+    this.requiredWorkers = Math.max(1, requiredWorkers);
     this.rectX = x;
     this.rectY = y;
     this.width = width;
@@ -37,13 +41,22 @@ export class BuildZone extends Entity {
     this.completed = false;
     this.flashTimer = 0;
     this.errorFlashTimer = 0;
-    // Max simultaneous AI workers allocated to this zone (scales with footprint size).
-    this.maxWorkers = width * height >= 28000 ? 3 : 2;
+    this.blockNoticeCooldown = 0;
+    this.lastActive = false;
+    this.lastBlockReason = '';
+
+    // Max simultaneous AI workers allocated to this zone (never below requiredWorkers).
+    const baseCap = width * height >= 28000 ? 3 : 2;
+    this.maxWorkers = Math.max(baseCap, this.requiredWorkers);
     this.radius = Math.max(width, height) * 0.45 + 26;
   }
 
   get meta() {
     return MATERIALS[this.materialType];
+  }
+
+  get requiredRoleMeta() {
+    return this.requiredRole ? WORKER_ROLES[this.requiredRole] || null : null;
   }
 
   get isReadyToBuild() {
@@ -61,6 +74,114 @@ export class BuildZone extends Entity {
   maxBuildableProgress() {
     if (this.required <= 0) return 1;
     return Math.min(1, this.delivered / this.required);
+  }
+
+  /**
+   * Evaluates whether task execution is currently allowed given the actors
+   * present/assigned at this zone. Incomplete assignments strictly block progress.
+   */
+  evaluateReadiness(activeActors = []) {
+    if (this.completed) {
+      return {
+        canExecute: false,
+        state: 'complete',
+        code: 'complete',
+        reason: 'COMPLETE',
+        color: '#22c55e',
+        hasMaterials: true,
+        hasRequiredRole: true,
+        hasMinWorkers: true,
+        presentCount: activeActors.length,
+      };
+    }
+
+    const hasMaterials = this.delivered > 0 && this.progress < this.maxBuildableProgress() - 0.0001;
+    const hasRequiredRole =
+      !this.requiredRole || activeActors.some((actor) => actor.role === this.requiredRole);
+    const hasMinWorkers = activeActors.length >= this.requiredWorkers;
+
+    if (!hasMaterials) {
+      return {
+        canExecute: false,
+        state: 'blocked',
+        code: 'needsMaterial',
+        reason: `NEED ${this.meta.short}`,
+        color: '#f97316',
+        hasMaterials: false,
+        hasRequiredRole,
+        hasMinWorkers,
+        presentCount: activeActors.length,
+      };
+    }
+
+    if (!hasRequiredRole) {
+      const roleShort = this.requiredRoleMeta?.shortLabel || this.requiredRole.toUpperCase();
+      return {
+        canExecute: false,
+        state: 'blocked',
+        code: 'needsRole',
+        reason: `NEED ${roleShort}`,
+        color: '#ef4444',
+        hasMaterials: true,
+        hasRequiredRole: false,
+        hasMinWorkers,
+        presentCount: activeActors.length,
+      };
+    }
+
+    if (!hasMinWorkers) {
+      return {
+        canExecute: false,
+        state: 'blocked',
+        code: 'needsWorkers',
+        reason: `NEED ${this.requiredWorkers} CREW`,
+        color: '#f59e0b',
+        hasMaterials: true,
+        hasRequiredRole: true,
+        hasMinWorkers: false,
+        presentCount: activeActors.length,
+      };
+    }
+
+    return {
+      canExecute: true,
+      state: 'active',
+      code: 'active',
+      reason: 'BUILDING',
+      color: '#22c55e',
+      hasMaterials: true,
+      hasRequiredRole: true,
+      hasMinWorkers: true,
+      presentCount: activeActors.length,
+    };
+  }
+
+  getTaskSnapshot(activeActors = []) {
+    const status = this.evaluateReadiness(activeActors);
+    return {
+      id: this.zoneId,
+      name: this.name,
+      phase: this.phase,
+      materialType: this.materialType,
+      materialShort: this.meta.short,
+      delivered: this.delivered,
+      required: this.required,
+      requiredRole: this.requiredRole,
+      requiredRoleShort: this.requiredRoleMeta?.shortLabel || null,
+      requiredRoleLabel: this.requiredRoleMeta?.label || null,
+      requiredWorkers: this.requiredWorkers,
+      activeWorkers: activeActors.length,
+      maxWorkers: this.maxWorkers,
+      progress: this.progress,
+      completed: this.completed,
+      statusState: status.state,
+      statusCode: status.code,
+      statusReason: status.reason,
+      statusColor: status.color,
+      hasMaterials: status.hasMaterials,
+      hasRequiredRole: status.hasRequiredRole,
+      hasMinWorkers: status.hasMinWorkers,
+    };
   }
 
   reserveDelivery(workerId) {
@@ -84,16 +205,29 @@ export class BuildZone extends Entity {
     return true;
   }
 
-  applyWork(dt, power = 1) {
+  applyWork(dt, power = 1, activeActors = null) {
     if (this.completed) return false;
     const cap = this.maxBuildableProgress();
     if (this.progress >= cap - 0.0001) return false;
 
+    // Optional strict execution gate when caller supplies activeActors.
+    if (Array.isArray(activeActors)) {
+      const check = this.evaluateReadiness(activeActors);
+      if (!check.canExecute) {
+        this.lastActive = false;
+        this.lastBlockReason = check.reason;
+        return false;
+      }
+    }
+
+    this.lastActive = true;
+    this.lastBlockReason = '';
     const delta = (dt * power) / this.buildTime;
     this.progress = Math.min(cap, this.progress + delta);
     if (this.progress >= 0.9999 && this.delivered >= this.required) {
       this.progress = 1;
       this.completed = true;
+      this.lastActive = false;
       this.flashTimer = 0.6;
       return true;
     }
@@ -142,6 +276,9 @@ export class BuildZone extends Entity {
     }
     if (this.errorFlashTimer > 0) {
       this.errorFlashTimer = Math.max(0, this.errorFlashTimer - dt);
+    }
+    if (this.blockNoticeCooldown > 0) {
+      this.blockNoticeCooldown = Math.max(0, this.blockNoticeCooldown - dt);
     }
   }
 }

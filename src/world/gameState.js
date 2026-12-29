@@ -129,6 +129,33 @@ export class GameState {
   }
 
   /**
+   * Returns actors currently present and ready to work on a zone (for strict gating).
+   */
+  getActiveActorsAtZone(zone) {
+    if (!zone) return [];
+    const actors = [];
+    if (!this.player.carrying && zone.distanceToEdge(this.player.x, this.player.y) <= 44) {
+      actors.push(this.player);
+    }
+    for (const w of this.workers) {
+      if (
+        !w.carrying &&
+        w.state === 'building' &&
+        w.targetZone &&
+        w.targetZone.zoneId === zone.zoneId &&
+        zone.distanceToEdge(w.x, w.y) <= 48
+      ) {
+        actors.push(w);
+      }
+    }
+    return actors;
+  }
+
+  getTaskSnapshots() {
+    return this.zones.map((zone) => zone.getTaskSnapshot(this.getActiveActorsAtZone(zone)));
+  }
+
+  /**
    * Validates assigning or reassigning a worker to a construction zone.
    */
   validateWorkerAssignment(worker, zone) {
@@ -177,9 +204,25 @@ export class GameState {
     const hasSpecialty = worker.hasSpecialtyFor(zone.materialType);
     const isReassign = Boolean(currentZone && !currentZone.completed);
     const actionWord = isReassign ? 'REASSIGN' : 'ASSIGN';
+
+    // Warn clearly if assigning a non-matching role to a specialist-locked zone.
+    if (zone.requiredRole && worker.role !== zone.requiredRole) {
+      const reqShort = zone.requiredRoleMeta?.shortLabel || zone.requiredRole.toUpperCase();
+      return {
+        valid: true,
+        warning: true,
+        code: 'wrongRole',
+        label: `${actionWord} • NEED ${reqShort}`,
+        color: '#f59e0b',
+        isReassign,
+        hasSpecialty: false,
+      };
+    }
+
     const bonusText = hasSpecialty ? ' ★ +35%' : '';
     return {
       valid: true,
+      warning: false,
       code: isReassign ? 'reassign' : 'assign',
       label: `${actionWord}${bonusText}`,
       color: hasSpecialty ? '#fbbf24' : '#22c55e',
@@ -376,6 +419,10 @@ export class GameState {
   getSnapshot() {
     const selected = this.getSelectedWorker();
     const nextRole = this.nextHireRole;
+    const tasks = this.getTaskSnapshots();
+    const completedTasks = tasks.filter((t) => t.completed).length;
+    const blockedTasks = tasks.filter((t) => t.statusState === 'blocked').length;
+    const activeTasks = tasks.filter((t) => t.statusState === 'active').length;
     return {
       mode: this.mode,
       siteIndex: this.siteIndex,
@@ -393,6 +440,13 @@ export class GameState {
       canHire: this.cash >= this.hireCost && this.workers.length < 8,
       canOrder: this.cash >= GAME.deliveryCost,
       selectedWorker: selected ? selected.getInfoSnapshot() : null,
+      tasks,
+      taskSummary: {
+        completed: completedTasks,
+        total: tasks.length,
+        blocked: blockedTasks,
+        active: activeTasks,
+      },
       crewSummary: this.workers.map((w) => {
         const status = w.getStatusInfo();
         return {
@@ -736,6 +790,25 @@ export class GameState {
   }
 
   _workOnZone(actor, zone, dt) {
+    // Evaluate strict material, minimum worker count, and specialist role requirements.
+    const activeActors = this.getActiveActorsAtZone(zone);
+    if (!activeActors.includes(actor) && !actor.carrying && zone.distanceToEdge(actor.x, actor.y) <= 48) {
+      activeActors.push(actor);
+    }
+
+    const readiness = zone.evaluateReadiness(activeActors);
+    if (!readiness.canExecute) {
+      // Strictly block execution & progress when any requirement is incomplete.
+      actor.workingZone = null;
+      zone.lastActive = false;
+      zone.lastBlockReason = readiness.reason;
+      if (zone.blockNoticeCooldown <= 0 && (actor.isPlayer || actor.selected)) {
+        zone.blockNoticeCooldown = 2.0;
+        this._spawnFloatingText(zone.x, zone.rectY + 8, `BLOCKED: ${readiness.reason}`, readiness.color);
+      }
+      return false;
+    }
+
     actor.workingZone = zone;
     actor.facing = Math.atan2(zone.y - actor.y, zone.x - actor.x);
 
@@ -753,7 +826,7 @@ export class GameState {
       );
     }
 
-    const finishedNow = zone.applyWork(dt, actor.buildPower);
+    const finishedNow = zone.applyWork(dt, actor.buildPower, activeActors);
     if (finishedNow) {
       actor.tasksCompleted += 1;
       if (actor.priorityZoneId === zone.zoneId) actor.priorityZoneId = null;
@@ -764,6 +837,7 @@ export class GameState {
       this.events.emit('hud:toast', `${zone.name} completed (+$${GAME.zoneCompleteBonus})`);
       this.events.emit('state:changed', this.getSnapshot());
     }
+    return true;
   }
 
   _findNearbyPallet(actor, bonusRadius = 0) {

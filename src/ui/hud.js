@@ -42,6 +42,10 @@ export class HUDController {
       carryDot: document.getElementById('carry-dot'),
       carryLabel: document.getElementById('carry-label'),
       crewStrip: document.getElementById('crew-strip'),
+      taskTracker: document.getElementById('task-tracker'),
+      ttSummary: document.getElementById('tt-summary'),
+      ttBlocked: document.getElementById('tt-blocked'),
+      ttList: document.getElementById('tt-list'),
       workerInspector: document.getElementById('worker-inspector'),
       wiHat: document.getElementById('wi-hat'),
       wiName: document.getElementById('wi-name'),
@@ -138,8 +142,9 @@ export class HUDController {
     this.el.deliveryCost.textContent = `$${snap.deliveryCost}`;
     this.el.deliveryBtn.disabled = snap.mode !== 'playing' || !snap.canOrder;
 
-    // Compact quick-select crew strip
+    // Compact quick-select crew strip & construction task tracker
     this._renderCrewStrip(snap);
+    this._renderTaskTracker(snap);
 
     // Selected worker inspector card
     if (snap.selectedWorker && snap.mode === 'playing') {
@@ -187,6 +192,71 @@ export class HUDController {
       this.el.completeTime.textContent = formatClock(snap.elapsed);
       this.el.completeCash.textContent = `$${snap.cash}`;
       this.el.completeCrew.textContent = String(snap.crewCount);
+    }
+  }
+
+  _renderTaskTracker(snap) {
+    const panel = this.el.taskTracker;
+    const list = this.el.ttList;
+    if (!panel || !list) return;
+    if (snap.mode !== 'playing' || !Array.isArray(snap.tasks)) {
+      panel.classList.add('hidden');
+      this._lastTaskSig = '';
+      return;
+    }
+
+    panel.classList.remove('hidden');
+    if (snap.taskSummary) {
+      this.el.ttSummary.textContent = `${snap.taskSummary.completed}/${snap.taskSummary.total}`;
+      const blocked = snap.taskSummary.blocked;
+      this.el.ttBlocked.classList.toggle('hidden', blocked === 0);
+      this.el.ttBlocked.textContent = `${blocked} WAIT`;
+    }
+
+    const sig = snap.tasks
+      .map(
+        (t) =>
+          `${t.id}:${t.delivered}:${Math.round(t.progress * 100)}:${t.statusState}:${t.statusReason}:${t.activeWorkers}:${t.hasRequiredRole ? 1 : 0}:${t.hasMinWorkers ? 1 : 0}`
+      )
+      .join('|');
+    if (this._lastTaskSig === sig) return;
+    this._lastTaskSig = sig;
+
+    list.innerHTML = '';
+    for (const t of snap.tasks) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.disabled = t.completed;
+      btn.className = `tt-row is-${t.statusState}`;
+      btn.title = t.completed
+        ? `${t.name} completed`
+        : `Click to assign selected worker to ${t.name}`;
+
+      const pct = Math.round(t.progress * 100);
+      const matClass = t.delivered >= t.required ? 'is-met' : t.delivered > 0 ? '' : 'is-missing';
+      const crewClass = t.hasMinWorkers ? 'is-met' : 'is-missing';
+      const roleChip = t.requiredRoleShort
+        ? `<span class="tt-req ${t.hasRequiredRole ? 'is-met' : 'is-missing'}">${t.requiredRoleShort}</span>`
+        : '';
+
+      btn.innerHTML =
+        `<div class="tt-row-top">` +
+        `<span class="tt-name">${t.name}</span>` +
+        `<span class="tt-badge" style="background:${t.statusColor}">${t.completed ? 'DONE' : t.statusReason}</span>` +
+        `</div>` +
+        `<div class="tt-reqs">` +
+        `<span class="tt-req ${matClass}">${t.materialShort} ${t.delivered}/${t.required}</span>` +
+        `<span class="tt-req ${crewClass}">CREW ${t.activeWorkers}/${t.requiredWorkers}</span>` +
+        roleChip +
+        `</div>` +
+        `<div class="tt-bar"><div class="tt-bar-fill" style="width:${pct}%;background:${t.completed ? '#22c55e' : t.statusColor}"></div></div>`;
+
+      btn.addEventListener('click', () => {
+        if (!t.completed) {
+          this.actions.assignSelectedToZone(t.id);
+        }
+      });
+      list.appendChild(btn);
     }
   }
 
