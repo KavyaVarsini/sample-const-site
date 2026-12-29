@@ -121,8 +121,9 @@ export class HUDController {
     this.el.matSteel.textContent = String(snap.materials.steel ?? 0);
 
     if (this.el.hireTitle) {
+      const compactRole = (snap.nextHireRoleLabel || 'Worker').replace('General ', '');
       this.el.hireTitle.textContent =
-        snap.crewCount >= 9 ? 'Crew Full' : `Hire ${snap.nextHireRoleLabel || 'Worker'}`;
+        snap.crewCount >= 9 ? 'Crew Full' : `Hire ${compactRole}`;
     }
     this.el.hireCost.textContent = snap.crewCount >= 9 ? 'MAX' : `$${snap.hireCost}`;
     this.el.hireBtn.disabled = snap.mode !== 'playing' || !snap.canHire;
