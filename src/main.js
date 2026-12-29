@@ -94,6 +94,9 @@ function bootstrap() {
       audio.unlock();
       state.orderSupply(false);
     },
+    clearSelection() {
+      state.clearSelection();
+    },
     toggleSpeed() {
       speedMultiplier = speedMultiplier === 1 ? 2 : 1;
       loop.setSpeed(speedMultiplier);

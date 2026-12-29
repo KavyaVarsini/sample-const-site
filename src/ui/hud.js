@@ -30,6 +30,7 @@ export class HUDController {
       matBrick: document.getElementById('hud-mat-brick'),
       matSteel: document.getElementById('hud-mat-steel'),
       hireBtn: document.getElementById('btn-hire'),
+      hireTitle: document.getElementById('hire-title'),
       hireCost: document.getElementById('hire-cost'),
       deliveryBtn: document.getElementById('btn-delivery'),
       deliveryCost: document.getElementById('delivery-cost'),
@@ -40,6 +41,17 @@ export class HUDController {
       carryPill: document.getElementById('hud-carry-pill'),
       carryDot: document.getElementById('carry-dot'),
       carryLabel: document.getElementById('carry-label'),
+      workerInspector: document.getElementById('worker-inspector'),
+      wiHat: document.getElementById('wi-hat'),
+      wiName: document.getElementById('wi-name'),
+      wiRole: document.getElementById('wi-role'),
+      wiStatus: document.getElementById('wi-status-badge'),
+      wiTask: document.getElementById('wi-task'),
+      wiSpecialty: document.getElementById('wi-specialty'),
+      wiSpeed: document.getElementById('wi-speed'),
+      wiHauled: document.getElementById('wi-hauled'),
+      wiHint: document.getElementById('wi-hint'),
+      wiClose: document.getElementById('wi-close'),
       toast: document.getElementById('hud-toast'),
       overlayStart: document.getElementById('overlay-start'),
       overlayPause: document.getElementById('overlay-pause'),
@@ -70,6 +82,7 @@ export class HUDController {
     this.el.deliveryBtn.addEventListener('click', () => this.actions.orderSupply());
     this.el.resetBtn.addEventListener('click', () => this.actions.restart());
     this.el.pauseBtn.addEventListener('click', () => this.actions.togglePause());
+    this.el.wiClose.addEventListener('click', () => this.actions.clearSelection());
     this.el.speedBtn.addEventListener('click', () => {
       const next = this.actions.toggleSpeed();
       this.el.speedBtn.textContent = `${next}x`;
@@ -107,10 +120,34 @@ export class HUDController {
     this.el.matBrick.textContent = String(snap.materials.brick ?? 0);
     this.el.matSteel.textContent = String(snap.materials.steel ?? 0);
 
+    if (this.el.hireTitle) {
+      this.el.hireTitle.textContent =
+        snap.crewCount >= 9 ? 'Crew Full' : `Hire ${snap.nextHireRoleLabel || 'Worker'}`;
+    }
     this.el.hireCost.textContent = snap.crewCount >= 9 ? 'MAX' : `$${snap.hireCost}`;
     this.el.hireBtn.disabled = snap.mode !== 'playing' || !snap.canHire;
     this.el.deliveryCost.textContent = `$${snap.deliveryCost}`;
     this.el.deliveryBtn.disabled = snap.mode !== 'playing' || !snap.canOrder;
+
+    // Selected worker inspector card
+    if (snap.selectedWorker && snap.mode === 'playing') {
+      const w = snap.selectedWorker;
+      this.el.workerInspector.classList.remove('hidden');
+      this.el.wiHat.style.background = w.hatColor;
+      this.el.wiName.textContent = w.name;
+      this.el.wiRole.textContent = w.roleLabel;
+      this.el.wiStatus.textContent = w.statusLabel;
+      this.el.wiStatus.style.background = w.statusColor;
+      this.el.wiTask.textContent = w.taskText;
+      this.el.wiSpecialty.textContent = w.specialtyLabel;
+      this.el.wiSpeed.textContent = w.speedLabel;
+      this.el.wiHauled.textContent = String(w.deliveriesCompleted);
+      this.el.wiHint.innerHTML = w.isPlayer
+        ? 'Use <kbd>WASD</kbd>/<kbd>Arrows</kbd> or click ground • <kbd>Tab</kbd> cycle'
+        : 'Click any blueprint zone to dispatch • <kbd>Tab</kbd> cycle';
+    } else {
+      this.el.workerInspector.classList.add('hidden');
+    }
 
     // Carry status pill
     if (snap.carrying && MATERIALS[snap.carrying]) {

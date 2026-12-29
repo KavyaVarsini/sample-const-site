@@ -411,6 +411,30 @@ export function drawPointerMarker(ctx, input, state) {
 }
 
 export function drawWorkers(ctx, state) {
+  // Draw soft target tether line beneath the selected AI worker so their assignment is immediately clear
+  const selected = state.getSelectedWorker?.();
+  if (selected && !selected.isPlayer) {
+    const target = selected.state === 'toPallet' ? selected.targetPallet : selected.targetZone;
+    if (target) {
+      ctx.save();
+      ctx.strokeStyle = selected.accentColor || '#38bdf8';
+      ctx.lineWidth = 2.4;
+      ctx.globalAlpha = 0.72;
+      ctx.setLineDash([7, 6]);
+      ctx.lineDashOffset = -state.worldTime * 28;
+      ctx.beginPath();
+      ctx.moveTo(selected.x, selected.y);
+      ctx.lineTo(target.x, target.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = selected.accentColor || '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(target.x, target.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   const all = [...state.workers, state.player].sort((a, b) => a.y - b.y);
   for (const w of all) {
     drawWorker(ctx, w, state.worldTime);
@@ -418,80 +442,163 @@ export function drawWorkers(ctx, state) {
 }
 
 function drawWorker(ctx, worker, worldTime) {
-  const bob = worker.isMoving ? Math.sin(worker.walkPhase) * 2.2 : Math.sin(worldTime * 2 + worker.id) * 0.5;
-  const swing = worker.isMoving ? Math.sin(worker.walkPhase) * 5 : 0;
-  const hammerOffset = worker.isHammering ? Math.sin(worker.hammerTimer) * 7 : 0;
+  const anim = worker.animState;
+  const status = worker.getStatusInfo();
+  const isIdle = anim === 'idle';
+  const pulse = 0.5 + 0.5 * Math.sin(worldTime * 6.2);
+
+  const bob = worker.isMoving
+    ? Math.sin(worker.walkPhase) * 2.3
+    : Math.sin(worldTime * 2.6 + worker.id) * 0.85;
+  const swing = worker.isMoving ? Math.sin(worker.walkPhase) * 5.2 : 0;
+  const hammerOffset = worker.isHammering ? Math.sin(worker.hammerTimer) * 7.5 : 0;
+  const headAngle = isIdle ? worker.idleLookAngle : 0;
 
   ctx.save();
   ctx.translate(worker.x, worker.y);
 
-  // Player selection ring
-  if (worker.isPlayer) {
-    ctx.strokeStyle = 'rgba(59, 130, 246, 0.85)';
-    ctx.lineWidth = 2.5;
+  // Hover highlight halo
+  if (worker.hovered && !worker.selected) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 22, 13, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Selected pulsing ring (for any selected worker)
+  if (worker.selected) {
+    ctx.strokeStyle = worker.accentColor || '#38bdf8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 23 + pulse * 3, 14 + pulse * 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = -worldTime * 18;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 27 + pulse * 3, 16.5 + pulse * 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (worker.isPlayer) {
+    // Subtle permanent blue ring under player Foreman
+    ctx.strokeStyle = 'rgba(59, 130, 246, 0.75)';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.ellipse(0, 6, 20, 12, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
+  // Active working ground ring
+  if (worker.isHammering) {
+    ctx.strokeStyle = status.color;
+    ctx.lineWidth = 1.8;
+    ctx.globalAlpha = 0.35 + pulse * 0.35;
+    ctx.beginPath();
+    ctx.ellipse(0, 7, 17 + pulse * 4, 10 + pulse * 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
   // Contact shadow
   ctx.fillStyle = PALETTE.shadow;
   ctx.beginPath();
-  ctx.ellipse(2, 8, 13, 8, 0, 0, Math.PI * 2);
+  ctx.ellipse(2, 8, 13.5, 8, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // Body & tools rotated toward facing direction
   ctx.save();
   ctx.translate(0, bob);
   ctx.rotate(worker.facing - Math.PI * 0.5);
 
-  // Shoulders / hi-vis vest torso
+  // Subtle shoulder sway during idle breathing
+  if (isIdle) {
+    ctx.scale(1 + Math.sin(worldTime * 2.6 + worker.id) * 0.03, 1);
+  }
+
+  // Shoulders / role hi-vis vest torso
   ctx.fillStyle = worker.vestColor;
-  ctx.strokeStyle = 'rgba(20, 24, 30, 0.6)';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
   ctx.lineWidth = 1.6;
-  roundRect(ctx, -13, -7, 26, 15, 7);
+  roundRect(ctx, -13.5, -7, 27, 15, 7);
   ctx.fill();
   ctx.stroke();
 
-  // Reflective vest stripes
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-  ctx.fillRect(-9, -6, 3, 13);
-  ctx.fillRect(6, -6, 3, 13);
+  // Reflective hi-vis stripes (unique trim per role)
+  ctx.fillStyle = worker.role === 'electrician' ? 'rgba(224, 242, 254, 0.85)' : 'rgba(255, 255, 255, 0.65)';
+  ctx.fillRect(-9.5, -6, 3, 13);
+  ctx.fillRect(6.5, -6, 3, 13);
 
-  // Arms
-  ctx.fillStyle = PALETTE.skin;
-  ctx.beginPath();
-  ctx.arc(-12, 6 + swing * 0.6, 4.5, 0, Math.PI * 2);
-  ctx.arc(12, 6 - swing * 0.6 + hammerOffset * 0.5, 4.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Tiny hammer while building
-  if (worker.isHammering) {
-    ctx.save();
-    ctx.translate(13, 8 + hammerOffset * 0.6);
-    ctx.rotate(-0.4 + hammerOffset * 0.08);
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(-1.5, -2, 3, 12);
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(-5, 7, 10, 5);
-    ctx.restore();
+  // Tool belt / waist pouch detail for Mason & Electrician
+  if (worker.role === 'mason' || worker.role === 'electrician') {
+    ctx.fillStyle = worker.beltColor;
+    ctx.fillRect(-11, -7, 22, 3.2);
+    ctx.fillStyle = worker.role === 'electrician' ? '#38bdf8' : '#b45309';
+    ctx.fillRect(-12, -5, 4.5, 5);
+    ctx.fillRect(7.5, -5, 4.5, 5);
   }
 
-  // Hardhat
+  // Radio badge on Foreman shoulder
+  if (worker.role === 'foreman') {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-11.5, -2, 3.5, 5);
+  }
+
+  // Hands / arms
+  ctx.fillStyle = PALETTE.skin;
+  const idleArmShift = isIdle ? Math.sin(worldTime * 2 + worker.id) * 1.1 : 0;
+  ctx.beginPath();
+  ctx.arc(-12, 6 + swing * 0.6 + idleArmShift, 4.5, 0, Math.PI * 2);
+  ctx.arc(12, 6 - swing * 0.6 + hammerOffset * 0.5 - idleArmShift * 0.4, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Role-specific idle prop (Foreman holds clipboard while standing by)
+  if (isIdle && worker.role === 'foreman' && !worker.carrying) {
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(-16, 4, 8, 10);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-14.5, 5.5, 5, 7);
+  }
+
+  // Role-specific animated work tools when building
+  if (worker.isHammering) {
+    drawWorkerTool(ctx, worker, hammerOffset, worldTime);
+  }
+
+  // Head / Hardhat (turns subtly during idle look-around)
+  ctx.save();
+  ctx.rotate(headAngle);
   ctx.fillStyle = worker.hatColor;
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+  ctx.strokeStyle = worker.role === 'electrician' ? 'rgba(15, 23, 42, 0.72)' : 'rgba(15, 23, 42, 0.55)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.arc(0, -1, 10.5, 0, Math.PI * 2);
+  ctx.arc(0, -1, 10.6, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
   // Hardhat brim & center ridge
   ctx.fillStyle = worker.hatColor;
   ctx.beginPath();
-  ctx.ellipse(0, 4, 9.5, 4.5, 0, 0, Math.PI);
+  ctx.ellipse(0, 4.2, 9.6, 4.4, 0, 0, Math.PI);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
-  ctx.fillRect(-2, -9, 4, 11);
+
+  if (worker.role === 'electrician') {
+    // Crisp insulated blue lightning stripe on white helmet
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(-2.2, -9.2, 4.4, 11);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-1, -6, 2, 5);
+  } else if (worker.role === 'mason') {
+    // White safety stripe on orange mason helmet
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.fillRect(-2, -9, 4, 11);
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.fillRect(-2, -9, 4, 11);
+  }
+  ctx.restore();
 
   // Carried material crate rendered clearly in front of the worker
   if (worker.carrying) {
@@ -500,17 +607,100 @@ function drawWorker(ctx, worker, worldTime) {
 
   ctx.restore();
 
-  // Subtle name tag for player / hired crew
+  // Floating role badge + name tag + visual status dot
+  const labelY = -22 + bob;
+  const tagText = worker.isPlayer ? 'YOU' : worker.name;
   ctx.font = '700 10px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillStyle = worker.isPlayer ? '#dbeafe' : 'rgba(248, 250, 252, 0.9)';
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
-  ctx.lineWidth = 3;
-  const tag = worker.isPlayer ? 'YOU' : worker.name;
-  ctx.strokeText(tag, 0, -21 + bob);
-  ctx.fillText(tag, 0, -21 + bob);
+
+  // Status indicator pill behind name for instant readability
+  const pillW = Math.max(44, ctx.measureText(tagText).width + 20);
+  ctx.fillStyle = worker.selected ? 'rgba(15, 23, 42, 0.94)' : 'rgba(15, 23, 42, 0.76)';
+  roundRect(ctx, -pillW * 0.5, labelY - 10, pillW, 14, 7);
+  ctx.fill();
+  if (worker.selected) {
+    ctx.strokeStyle = worker.accentColor;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  // Colored live status dot (Green=Build, Amber=Haul, Blue=Fetch, Grey=Idle)
+  ctx.fillStyle = status.color;
+  ctx.beginPath();
+  ctx.arc(-pillW * 0.5 + 7, labelY - 3, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = worker.isPlayer ? '#dbeafe' : '#f8fafc';
+  ctx.fillText(tagText, 4, labelY + 0.5);
+
+  // Tiny role code pill above selected or idle/working AI workers
+  if (!worker.isPlayer && (worker.selected || worker.hovered || worker.isHammering)) {
+    const roleTag = worker.isHammering && worker.hasSpecialtyFor(worker.workingZone?.materialType)
+      ? `${worker.roleMeta.shortLabel} ★`
+      : worker.roleMeta.shortLabel;
+    ctx.font = '800 8px "Consolas", monospace';
+    ctx.fillStyle = worker.accentColor;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.lineWidth = 2.6;
+    ctx.strokeText(roleTag, 0, labelY - 13);
+    ctx.fillText(roleTag, 0, labelY - 13);
+  }
 
   ctx.restore();
+}
+
+function drawWorkerTool(ctx, worker, swingOffset, worldTime) {
+  const tool = worker.roleMeta.tool;
+
+  if (tool === 'trowel') {
+    // Mason: horizontal sweeping masonry trowel + mortar glint
+    ctx.save();
+    ctx.translate(12 + swingOffset * 0.35, 9);
+    ctx.rotate(-0.55 + swingOffset * 0.08);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-1.5, -2, 3, 8);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(0, 17);
+    ctx.lineTo(-5, 6);
+    ctx.lineTo(5, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  } else if (tool === 'wrench') {
+    // Electrician: insulated wrench/probe with flickering cyan arc sparks
+    ctx.save();
+    ctx.translate(13, 8 + swingOffset * 0.45);
+    ctx.rotate(-0.35 + swingOffset * 0.07);
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(-1.8, -2, 3.6, 10);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(-2.6, 7, 5.2, 6);
+    if (Math.sin(worldTime * 28 + worker.id) > 0.25) {
+      ctx.fillStyle = '#7dd3fc';
+      ctx.beginPath();
+      ctx.arc(0, 14, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.arc(0, 14, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else {
+    // General Labourer / Foreman: claw hammer swing
+    ctx.save();
+    ctx.translate(13, 8 + swingOffset * 0.6);
+    ctx.rotate(-0.4 + swingOffset * 0.08);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-1.5, -2, 3, 12);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(-5, 7, 10, 5);
+    ctx.restore();
+  }
 }
 
 export function drawEffects(ctx, state) {

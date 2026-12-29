@@ -78,11 +78,40 @@
         <!-- Toast feedback banner -->
         <div id="hud-toast" class="hud-toast" role="status" aria-hidden="true"></div>
 
+        <!-- Selected Worker Inspector Card -->
+        <aside id="worker-inspector" class="hud-card worker-inspector hidden" aria-label="Selected worker details">
+          <div class="wi-header">
+            <span id="wi-hat" class="wi-hat-badge"></span>
+            <div class="wi-title-wrap">
+              <strong id="wi-name" class="wi-name">Worker</strong>
+              <span id="wi-role" class="wi-role">General Labourer</span>
+            </div>
+            <span id="wi-status-badge" class="wi-status-badge">IDLE</span>
+            <button id="wi-close" class="wi-close-btn" type="button" title="Close (Esc)" aria-label="Close inspector">×</button>
+          </div>
+          <p id="wi-task" class="wi-task">Standing by for tasks</p>
+          <div class="wi-stats">
+            <div>
+              <span class="stat-label">SPECIALTY</span>
+              <strong id="wi-specialty">All Zones</strong>
+            </div>
+            <div>
+              <span class="stat-label">SPEED</span>
+              <strong id="wi-speed">138 u/s</strong>
+            </div>
+            <div>
+              <span class="stat-label">HAULED</span>
+              <strong id="wi-hauled">0</strong>
+            </div>
+          </div>
+          <p id="wi-hint" class="wi-hint">Click any blueprint zone to dispatch • <kbd>Tab</kbd> cycle crew</p>
+        </aside>
+
         <!-- Bottom Action Dock -->
         <footer class="hud-bottom">
           <div class="hud-card hud-dock">
             <button id="btn-hire" class="action-btn action-primary" type="button">
-              <span class="btn-title">Hire Worker</span>
+              <span id="hire-title" class="btn-title">Hire Worker</span>
               <span id="hire-cost" class="btn-sub">$120</span>
             </button>
             <button id="btn-delivery" class="action-btn" type="button">
@@ -99,7 +128,7 @@
             <span id="carry-label">Carrying Timber</span>
           </div>
           <p class="controls-hint">
-            <kbd>WASD</kbd>/<kbd>Arrows</kbd> or Click to move &nbsp;•&nbsp; <kbd>E</kbd>/<kbd>Space</kbd> interact &nbsp;•&nbsp; <kbd>P</kbd> pause
+            <kbd>WASD</kbd>/<kbd>Arrows</kbd> move &nbsp;•&nbsp; Click worker to select &nbsp;•&nbsp; <kbd>Tab</kbd> cycle &nbsp;•&nbsp; <kbd>E</kbd>/<kbd>Space</kbd> interact &nbsp;•&nbsp; <kbd>P</kbd> pause
           </p>
         </footer>
       </div>
@@ -115,9 +144,10 @@
               Haul concrete, timber, brick, and steel to the blueprint zones. Lead your crew to finish the build before the shift wraps.
             </p>
             <div class="overlay-legend">
-              <span><i class="legend-dot dot-player"></i> You (Foreman)</span>
-              <span><i class="legend-dot dot-worker"></i> AI Crew</span>
-              <span><i class="legend-dot dot-zone"></i> Build Zone</span>
+              <span><i class="legend-dot dot-player"></i> Foreman</span>
+              <span><i class="legend-dot dot-mason"></i> Mason</span>
+              <span><i class="legend-dot dot-electrician"></i> Electrician</span>
+              <span><i class="legend-dot dot-worker"></i> Labourer</span>
             </div>
             <button id="btn-start" class="overlay-cta" type="button">Start Shift</button>
           </div>
