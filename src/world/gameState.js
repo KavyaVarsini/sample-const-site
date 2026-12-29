@@ -1,4 +1,4 @@
-import { GAME, MATERIALS, MATERIAL_LIST } from '../core/config.js';
+import { GAME, MATERIALS, MATERIAL_LIST, HIRE_ROLE_ORDER, WORKER_ROLES } from '../core/config.js';
 import { resetEntityIds } from '../entities/entity.js';
 import { MaterialPallet } from '../entities/material.js';
 import { BuildZone } from '../entities/buildZone.js';
@@ -38,6 +38,7 @@ export class GameState {
     this.particles = [];
     this.floatingTexts = [];
     this.craneAngle = -0.35;
+    this.selectedWorkerId = null;
 
     this.player = new Worker({
       name: 'Foreman',
@@ -48,24 +49,120 @@ export class GameState {
     });
 
     this.workers = [];
+    const presetRoles = this.site.initialRoles || ['mason', 'electrician', 'laborer'];
     for (let i = 0; i < this.site.initialWorkers; i += 1) {
-      this._spawnAIWorker(i);
+      const role = presetRoles[i % presetRoles.length];
+      this._spawnAIWorker(i, role);
     }
 
     this.events.emit('state:loaded', this.getSnapshot());
   }
 
-  _spawnAIWorker(seedIndex = this.workers.length) {
+  _spawnAIWorker(seedIndex = this.workers.length, explicitRole = null) {
     const name = WORKER_NAMES[seedIndex % WORKER_NAMES.length];
-    const role = seedIndex % 2 === 1 ? 'mason' : 'worker';
+    const role = explicitRole || HIRE_ROLE_ORDER[this.hireCount % HIRE_ROLE_ORDER.length];
     const worker = new Worker({
       name,
       role,
-      x: 295 + (seedIndex % 3) * 42,
-      y: 310 + Math.floor(seedIndex / 3) * 52 + (seedIndex % 2) * 28,
+      x: 315 + (seedIndex % 3) * 44,
+      y: 285 + Math.floor(seedIndex / 3) * 62 + (seedIndex % 2) * 58,
     });
     this.workers.push(worker);
     return worker;
+  }
+
+  get allCrew() {
+    return [this.player, ...this.workers];
+  }
+
+  get nextHireRole() {
+    const roleId = HIRE_ROLE_ORDER[this.hireCount % HIRE_ROLE_ORDER.length];
+    return WORKER_ROLES[roleId];
+  }
+
+  getSelectedWorker() {
+    if (this.selectedWorkerId === null) return null;
+    return this.allCrew.find((w) => w.id === this.selectedWorkerId) || null;
+  }
+
+  selectWorker(workerId) {
+    const prev = this.selectedWorkerId;
+    const found = this.allCrew.find((w) => w.id === workerId) || null;
+    this.selectedWorkerId = found ? found.id : null;
+    for (const w of this.allCrew) {
+      w.selected = w.id === this.selectedWorkerId;
+    }
+    if (found && found.id !== prev) {
+      this.events.emit('sfx:pickup');
+    }
+    this.events.emit('state:changed', this.getSnapshot());
+    return found;
+  }
+
+  clearSelection() {
+    if (this.selectedWorkerId === null) return;
+    this.selectedWorkerId = null;
+    for (const w of this.allCrew) w.selected = false;
+    this.events.emit('state:changed', this.getSnapshot());
+  }
+
+  cycleSelection() {
+    const crew = this.allCrew;
+    if (crew.length === 0) return null;
+    const idx = crew.findIndex((w) => w.id === this.selectedWorkerId);
+    const next = crew[(idx + 1) % crew.length];
+    return this.selectWorker(next.id);
+  }
+
+  findWorkerAt(worldPt) {
+    if (!worldPt) return null;
+    const ordered = [...this.allCrew].sort((a, b) => b.y - a.y);
+    return ordered.find((w) => w.containsPoint(worldPt.x, worldPt.y, 10)) || null;
+  }
+
+  updateHover(worldPt) {
+    if (!worldPt || this.mode !== 'playing') {
+      for (const w of this.allCrew) w.hovered = false;
+      return false;
+    }
+    const target = this.findWorkerAt(worldPt);
+    for (const w of this.allCrew) {
+      w.hovered = Boolean(target && w.id === target.id);
+    }
+    return Boolean(target);
+  }
+
+  handleCanvasClick(worldPt, input) {
+    if (!worldPt || this.mode !== 'playing') return;
+
+    // 1. Clicking any worker sprite selects them cleanly without walking the Foreman away.
+    const clickedWorker = this.findWorkerAt(worldPt);
+    if (clickedWorker) {
+      this.selectWorker(clickedWorker.id);
+      this.events.emit('hud:toast', `Selected ${clickedWorker.name} (${clickedWorker.roleLabel})`);
+      return;
+    }
+
+    // 2. If an AI worker is selected and the player clicks an incomplete build zone, dispatch them!
+    const selected = this.getSelectedWorker();
+    if (selected && !selected.isPlayer) {
+      const clickedZone = this.zones.find((z) => !z.completed && z.containsPoint(worldPt.x, worldPt.y, 6));
+      if (clickedZone) {
+        const assigned = selected.assignDirectZone(clickedZone, this.pallets);
+        if (assigned) {
+          this._spawnFloatingText(clickedZone.x, clickedZone.rectY + 12, `→ ${selected.name}`, selected.accentColor);
+          this._spawnDustBurst(selected.x, selected.y, 6, selected.accentColor);
+          this.events.emit('sfx:drop');
+          this.events.emit('hud:toast', `${selected.name} dispatched to ${clickedZone.name}`);
+          this.events.emit('state:changed', this.getSnapshot());
+          return;
+        }
+      }
+    }
+
+    // 3. Otherwise move the Foreman and queue interaction (preserving existing controls).
+    input.setPointerTarget(worldPt);
+    input.interactQueued = true;
   }
 
   get hireCost() {
@@ -100,6 +197,8 @@ export class GameState {
   }
 
   getSnapshot() {
+    const selected = this.getSelectedWorker();
+    const nextRole = this.nextHireRole;
     return {
       mode: this.mode,
       siteIndex: this.siteIndex,
@@ -110,11 +209,13 @@ export class GameState {
       cash: Math.floor(this.cash),
       crewCount: 1 + this.workers.length,
       hireCost: this.hireCost,
+      nextHireRoleLabel: nextRole.label,
       deliveryCost: GAME.deliveryCost,
       materials: this.getMaterialTotals(),
       carrying: this.player.carrying,
       canHire: this.cash >= this.hireCost && this.workers.length < 8,
       canOrder: this.cash >= GAME.deliveryCost,
+      selectedWorker: selected ? selected.getInfoSnapshot() : null,
     };
   }
 
@@ -146,13 +247,14 @@ export class GameState {
       this.events.emit('hud:toast', `Need $${cost} to hire a worker`);
       return false;
     }
+    const nextRole = this.nextHireRole;
     this.cash -= cost;
     this.hireCount += 1;
-    const worker = this._spawnAIWorker(this.workers.length);
-    this._spawnDustBurst(worker.x, worker.y, 10, '#f8e1a6');
-    this._spawnFloatingText(worker.x, worker.y - 24, `+${worker.name}`, '#fde047');
+    const worker = this._spawnAIWorker(this.workers.length, nextRole.id);
+    this._spawnDustBurst(worker.x, worker.y, 10, worker.accentColor);
+    this._spawnFloatingText(worker.x, worker.y - 24, `+${worker.name} (${nextRole.shortLabel})`, worker.accentColor);
     this.events.emit('sfx:cash');
-    this.events.emit('hud:toast', `${worker.name} joined the crew!`);
+    this.events.emit('hud:toast', `${worker.name} (${nextRole.label}) joined the crew!`);
     this.events.emit('state:changed', this.getSnapshot());
     return true;
   }
@@ -207,6 +309,19 @@ export class GameState {
     }
 
     this.elapsed += simDt;
+    this.updateHover(input.pointerWorld);
+
+    if (input.consumeClearSelection()) {
+      this.clearSelection();
+    }
+    if (input.consumeCycleWorker()) {
+      this.cycleSelection();
+    }
+    const clickedPt = input.consumeClick();
+    if (clickedPt) {
+      this.handleCanvasClick(clickedPt, input);
+    }
+
     this.restockTimer -= simDt;
     if (this.restockTimer <= 0) {
       this.restockTimer = GAME.autoRestockInterval;
@@ -393,36 +508,7 @@ export class GameState {
   }
 
   _assignWorkerTask(worker) {
-    // 1. Prioritize zones that already have materials waiting to be built.
-    const readyZone = this.zones
-      .filter((z) => z.isReadyToBuild)
-      .sort((a, b) => a.phase - b.phase || a.distanceTo(worker) - b.distanceTo(worker))[0];
-
-    if (readyZone) {
-      worker.targetZone = readyZone;
-      worker.state = 'building';
-      return;
-    }
-
-    // 2. Otherwise haul a needed material from the nearest stocked pallet.
-    const candidateZones = this.zones
-      .filter((z) => z.needsMoreMaterial)
-      .sort((a, b) => a.phase - b.phase || a.distanceTo(worker) - b.distanceTo(worker));
-
-    for (const zone of candidateZones) {
-      const pallet = this.pallets.find((p) => p.type === zone.materialType && p.canReserve());
-      if (pallet) {
-        pallet.reserve(worker.id);
-        zone.reserveDelivery(worker.id);
-        worker.targetPallet = pallet;
-        worker.targetZone = zone;
-        worker.state = 'toPallet';
-        return;
-      }
-    }
-
-    // 3. Nothing available right now — briefly idle.
-    worker.idleTimer = 0.45;
+    worker.selectNextTask(this.zones, this.pallets);
   }
 
   _depositToZone(actor, zone) {
@@ -432,6 +518,7 @@ export class GameState {
     if (!ok) return;
 
     actor.carrying = null;
+    actor.deliveriesCompleted += 1;
     this.cash += GAME.deliveryRewardPerBuild;
     this.events.emit('sfx:drop');
     this._spawnDustBurst(actor.x, actor.y, 7, MATERIALS[matType].accent);
@@ -444,20 +531,23 @@ export class GameState {
     actor.facing = Math.atan2(zone.y - actor.y, zone.x - actor.x);
 
     if (actor.hammerSoundCooldown <= 0) {
-      actor.hammerSoundCooldown = 0.42;
+      actor.hammerSoundCooldown = actor.role === 'electrician' ? 0.36 : 0.42;
       if (actor.isPlayer) {
         this.events.emit('sfx:hammer');
       }
+      const sparkColor = actor.role === 'electrician' ? '#7dd3fc' : actor.role === 'mason' ? '#fdba74' : '#fde68a';
       this._spawnDustBurst(
         (actor.x + Math.max(zone.rectX, Math.min(actor.x, zone.rectX + zone.width))) * 0.5,
         (actor.y + Math.max(zone.rectY, Math.min(actor.y, zone.rectY + zone.height))) * 0.5,
         3,
-        '#fde68a'
+        sparkColor
       );
     }
 
     const finishedNow = zone.applyWork(dt, actor.buildPower);
     if (finishedNow) {
+      actor.tasksCompleted += 1;
+      if (actor.priorityZoneId === zone.zoneId) actor.priorityZoneId = null;
       this.cash += GAME.zoneCompleteBonus;
       this.events.emit('sfx:zoneComplete');
       this._spawnConfetti(zone.x, zone.y, 18);

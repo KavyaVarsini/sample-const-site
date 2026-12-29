@@ -79,8 +79,80 @@ export const PALETTE = {
   playerVest: '#60a5fa',
   workerHat: '#f5b31a',
   workerVest: '#ff8a2a',
-  masonHat: '#f97316',
+  masonHat: '#ea580c',
   masonVest: '#fde047',
+  electricianHat: '#f8fafc',
+  electricianVest: '#0d9488',
   skin: '#f2c6a0',
   shadow: 'rgba(20, 22, 18, 0.24)',
 };
+
+export const WORKER_ROLES = {
+  foreman: {
+    id: 'foreman',
+    label: 'Foreman',
+    shortLabel: 'LEAD',
+    hatColor: PALETTE.playerHat,
+    vestColor: PALETTE.playerVest,
+    beltColor: '#1e3a8a',
+    accentColor: '#93c5fd',
+    speedMult: 1.0,
+    buildPower: GAME.playerBuildPower,
+    specialtyBonus: 1.0,
+    preferredMaterials: ['concrete', 'timber', 'brick', 'steel'],
+    specialtyLabel: 'All Zones',
+    tool: 'hammer',
+  },
+  mason: {
+    id: 'mason',
+    label: 'Mason',
+    shortLabel: 'MSN',
+    hatColor: PALETTE.masonHat,
+    vestColor: PALETTE.masonVest,
+    beltColor: '#78350f',
+    accentColor: '#fb923c',
+    speedMult: 0.96,
+    buildPower: GAME.workerBuildPower * 1.05,
+    specialtyBonus: 1.35,
+    preferredMaterials: ['brick', 'concrete'],
+    specialtyLabel: 'Brick & Concrete (+35%)',
+    tool: 'trowel',
+  },
+  electrician: {
+    id: 'electrician',
+    label: 'Electrician',
+    shortLabel: 'ELC',
+    hatColor: PALETTE.electricianHat,
+    vestColor: PALETTE.electricianVest,
+    beltColor: '#0f172a',
+    accentColor: '#38bdf8',
+    speedMult: 1.02,
+    buildPower: GAME.workerBuildPower * 1.05,
+    specialtyBonus: 1.35,
+    preferredMaterials: ['steel', 'timber'],
+    specialtyLabel: 'Steel & Framing (+35%)',
+    tool: 'wrench',
+  },
+  laborer: {
+    id: 'laborer',
+    label: 'General Labourer',
+    shortLabel: 'LAB',
+    hatColor: PALETTE.workerHat,
+    vestColor: PALETTE.workerVest,
+    beltColor: '#5c3a1d',
+    accentColor: '#fcd34d',
+    speedMult: 1.12,
+    buildPower: GAME.workerBuildPower,
+    specialtyBonus: 1.15,
+    preferredMaterials: ['timber', 'concrete', 'brick', 'steel'],
+    specialtyLabel: 'Fast Hauling (+12% spd)',
+    tool: 'hammer',
+  },
+};
+
+export const HIRE_ROLE_ORDER = ['laborer', 'mason', 'electrician'];
+
+export function normalizeWorkerRole(role) {
+  if (!role || role === 'worker') return 'laborer';
+  return WORKER_ROLES[role] ? role : 'laborer';
+}

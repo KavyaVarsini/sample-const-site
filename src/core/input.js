@@ -1,5 +1,7 @@
 /**
  * Unified keyboard and pointer input handler mapped to world coordinates.
+ * Exposes separate click consumption so clicking a worker selects them cleanly
+ * without unintentionally moving the player Foreman.
  */
 export class InputController {
   constructor(canvas, getTransform) {
@@ -8,6 +10,9 @@ export class InputController {
     this.keys = new Set();
     this.interactQueued = false;
     this.pauseQueued = false;
+    this.clearSelectionQueued = false;
+    this.cycleWorkerQueued = false;
+    this.clickQueued = null;
     this.pointerTarget = null;
     this.pointerWorld = null;
     this._enabled = true;
@@ -39,6 +44,7 @@ export class InputController {
       this.keys.clear();
       this.pointerTarget = null;
       this.interactQueued = false;
+      this.clickQueued = null;
     }
   }
 
@@ -71,6 +77,28 @@ export class InputController {
     return true;
   }
 
+  consumeClick() {
+    const pt = this.clickQueued;
+    this.clickQueued = null;
+    return pt;
+  }
+
+  consumeClearSelection() {
+    if (!this.clearSelectionQueued) return false;
+    this.clearSelectionQueued = false;
+    return true;
+  }
+
+  consumeCycleWorker() {
+    if (!this.cycleWorkerQueued) return false;
+    this.cycleWorkerQueued = false;
+    return true;
+  }
+
+  setPointerTarget(worldPt) {
+    this.pointerTarget = worldPt;
+  }
+
   clearPointerTarget() {
     this.pointerTarget = null;
   }
@@ -87,14 +115,23 @@ export class InputController {
   }
 
   _onKeyDown(event) {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(event.code)) {
       event.preventDefault();
     }
     if (event.code === 'KeyP' && !event.repeat) {
       this.pauseQueued = true;
       return;
     }
+    if (event.code === 'Escape' && !event.repeat) {
+      this.clearSelectionQueued = true;
+      return;
+    }
     if (!this._enabled) return;
+
+    if (event.code === 'Tab' && !event.repeat) {
+      this.cycleWorkerQueued = true;
+      return;
+    }
 
     this.keys.add(event.code);
     if ((event.code === 'KeyE' || event.code === 'Space') && !event.repeat) {
@@ -109,9 +146,8 @@ export class InputController {
   _onPointerDown(event) {
     if (!this._enabled || event.button !== 0) return;
     const worldPt = this._clientToWorld(event.clientX, event.clientY);
-    this.pointerTarget = worldPt;
     this.pointerWorld = worldPt;
-    this.interactQueued = true;
+    this.clickQueued = worldPt;
   }
 
   _onPointerMove(event) {

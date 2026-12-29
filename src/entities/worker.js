@@ -1,46 +1,62 @@
 import { Entity } from './entity.js';
-import { GAME, PALETTE, WORLD } from '../core/config.js';
+import { GAME, WORKER_ROLES, WORLD, MATERIALS, normalizeWorkerRole } from '../core/config.js';
 
 /**
- * Worker entity representing either the player-controlled Foreman or an autonomous
- * AI construction worker with a simple haul/build finite state machine.
+ * Reusable Worker entity supporting the player-controlled Foreman and autonomous
+ * AI roles (Mason, Electrician, General Labourer) with selection, hover, status
+ * descriptors, specialty bonuses, idle/work animations, and task selection logic.
  */
 export class Worker extends Entity {
-  constructor({ id, name, x, y, role = 'worker', isPlayer = false }) {
+  constructor({ id, name, x, y, role = 'laborer', isPlayer = false }) {
     super(x, y);
     if (id !== undefined) this.id = id;
     this.name = name;
-    this.role = role; // 'foreman' | 'worker' | 'mason'
     this.isPlayer = isPlayer;
-    this.radius = 15;
+    this.role = normalizeWorkerRole(isPlayer ? 'foreman' : role);
+    this.radius = 16;
     this.carrying = null; // material id string or null
     this.facing = Math.PI * 0.5;
+
+    // Animation state
     this.walkPhase = Math.random() * Math.PI * 2;
+    this.idleTimerAnim = Math.random() * 6;
+    this.idleLookAngle = 0;
     this.hammerTimer = 0;
     this.hammerSoundCooldown = 0;
+    this.sparkTimer = 0;
     this.workingZone = null;
 
-    // Visual styling by role
-    if (this.isPlayer || role === 'foreman') {
-      this.hatColor = PALETTE.playerHat;
-      this.vestColor = PALETTE.playerVest;
-    } else if (role === 'mason') {
-      this.hatColor = PALETTE.masonHat;
-      this.vestColor = PALETTE.masonVest;
-    } else {
-      this.hatColor = PALETTE.workerHat;
-      this.vestColor = PALETTE.workerVest;
-    }
+    // Visual role palette derived from reusable WORKER_ROLES config
+    const meta = this.roleMeta;
+    this.hatColor = meta.hatColor;
+    this.vestColor = meta.vestColor;
+    this.beltColor = meta.beltColor;
+    this.accentColor = meta.accentColor;
+
+    // Interactive selection & hover state
+    this.selected = false;
+    this.hovered = false;
+    this.tasksCompleted = 0;
+    this.deliveriesCompleted = 0;
 
     // AI FSM fields
     this.state = 'idle'; // 'idle' | 'toPallet' | 'toZone' | 'building'
     this.targetPallet = null;
     this.targetZone = null;
+    this.priorityZoneId = null; // Optional direct dispatch target
     this.idleTimer = 0.25;
   }
 
+  get roleMeta() {
+    return WORKER_ROLES[this.role] || WORKER_ROLES.laborer;
+  }
+
+  get roleLabel() {
+    return this.roleMeta.label;
+  }
+
   get moveSpeed() {
-    const base = this.isPlayer ? GAME.playerSpeed : GAME.workerSpeed;
+    const base = this.isPlayer ? GAME.playerSpeed : GAME.workerSpeed * this.roleMeta.speedMult;
     const mult = this.carrying
       ? this.isPlayer
         ? GAME.playerCarrySpeedMult
@@ -50,7 +66,20 @@ export class Worker extends Entity {
   }
 
   get buildPower() {
-    return this.isPlayer ? GAME.playerBuildPower : GAME.workerBuildPower;
+    return this.getEffectiveBuildPower(this.workingZone?.materialType || null);
+  }
+
+  getEffectiveBuildPower(materialType) {
+    const base = this.roleMeta.buildPower;
+    if (materialType && this.hasSpecialtyFor(materialType)) {
+      return base * this.roleMeta.specialtyBonus;
+    }
+    return base;
+  }
+
+  hasSpecialtyFor(materialType) {
+    if (this.isPlayer || this.role === 'foreman') return false;
+    return this.roleMeta.preferredMaterials.includes(materialType);
   }
 
   get isMoving() {
@@ -59,6 +88,121 @@ export class Worker extends Entity {
 
   get isHammering() {
     return this.workingZone !== null && !this.carrying;
+  }
+
+  get animState() {
+    if (this.isHammering) return 'working';
+    if (this.carrying && this.isMoving) return 'carrying';
+    if (this.isMoving) return 'walking';
+    return 'idle';
+  }
+
+  /**
+   * Hit-test helper for interactive canvas hover & click selection.
+   */
+  containsPoint(px, py, pad = 10) {
+    return Math.hypot(px - this.x, py - this.y) <= this.radius + pad;
+  }
+
+  /**
+   * Reusable status descriptor used by both canvas badges and the HUD inspector.
+   */
+  getStatusInfo() {
+    if (this.isPlayer) {
+      if (this.isHammering && this.workingZone) {
+        return {
+          code: 'working',
+          label: 'BUILDING',
+          color: '#22c55e',
+          taskText: `Building ${this.workingZone.name}`,
+        };
+      }
+      if (this.carrying && MATERIALS[this.carrying]) {
+        return {
+          code: 'carrying',
+          label: 'CARRYING',
+          color: '#f59e0b',
+          taskText: `Carrying ${MATERIALS[this.carrying].label}`,
+        };
+      }
+      return {
+        code: this.isMoving ? 'moving' : 'ready',
+        label: this.isMoving ? 'MOVING' : 'READY',
+        color: '#3b82f6',
+        taskText: 'Lead crew or haul materials',
+      };
+    }
+
+    if (this.isHammering && this.workingZone) {
+      const boost = this.hasSpecialtyFor(this.workingZone.materialType) ? ' ★' : '';
+      return {
+        code: 'working',
+        label: 'BUILDING',
+        color: '#22c55e',
+        taskText: `Working on ${this.workingZone.name}${boost}`,
+      };
+    }
+
+    if (this.state === 'toZone' && this.targetZone) {
+      const mat = this.carrying ? MATERIALS[this.carrying]?.label : 'material';
+      return {
+        code: 'hauling',
+        label: 'HAULING',
+        color: '#f59e0b',
+        taskText: `${mat} → ${this.targetZone.name}`,
+      };
+    }
+
+    if (this.state === 'toPallet' && this.targetPallet) {
+      const mat = MATERIALS[this.targetPallet.type]?.label || 'material';
+      return {
+        code: 'fetching',
+        label: 'FETCHING',
+        color: '#38bdf8',
+        taskText: `Picking up ${mat}`,
+      };
+    }
+
+    if (this.state === 'building' && this.targetZone) {
+      return {
+        code: 'heading',
+        label: 'EN ROUTE',
+        color: '#4ade80',
+        taskText: `Heading to ${this.targetZone.name}`,
+      };
+    }
+
+    return {
+      code: 'idle',
+      label: 'IDLE',
+      color: '#94a3b8',
+      taskText: 'Standing by for tasks',
+    };
+  }
+
+  getInfoSnapshot() {
+    const status = this.getStatusInfo();
+    return {
+      id: this.id,
+      name: this.name,
+      role: this.role,
+      roleLabel: this.roleLabel,
+      shortLabel: this.roleMeta.shortLabel,
+      accentColor: this.accentColor,
+      hatColor: this.hatColor,
+      vestColor: this.vestColor,
+      isPlayer: this.isPlayer,
+      animState: this.animState,
+      carrying: this.carrying,
+      statusCode: status.code,
+      statusLabel: status.label,
+      statusColor: status.color,
+      taskText: status.taskText,
+      specialtyLabel: this.roleMeta.specialtyLabel,
+      speedLabel: `${Math.round(this.moveSpeed)} u/s`,
+      tasksCompleted: this.tasksCompleted,
+      deliveriesCompleted: this.deliveriesCompleted,
+    };
   }
 
   releaseReservations() {
@@ -70,6 +214,97 @@ export class Worker extends Entity {
       this.targetZone.releaseDelivery(this.id);
       this.targetZone = null;
     }
+  }
+
+  /**
+   * Direct player dispatch helper: reassigns an AI worker to prioritize a build zone.
+   */
+  assignDirectZone(zone, pallets) {
+    if (this.isPlayer || !zone || zone.completed) return false;
+    this.releaseReservations();
+    this.priorityZoneId = zone.zoneId;
+
+    // If already carrying matching material, go straight there.
+    if (this.carrying === zone.materialType && zone.wantsDropoff) {
+      zone.reserveDelivery(this.id);
+      this.targetZone = zone;
+      this.state = 'toZone';
+      return true;
+    }
+
+    // If carrying something else, return it to its home pallet first so nothing is lost.
+    if (this.carrying) {
+      const home = pallets.find((p) => p.type === this.carrying);
+      if (home) home.restock(1);
+      this.carrying = null;
+    }
+
+    if (zone.isReadyToBuild) {
+      this.targetZone = zone;
+      this.state = 'building';
+      return true;
+    }
+
+    if (zone.needsMoreMaterial) {
+      const pallet = pallets.find((p) => p.type === zone.materialType && p.canReserve());
+      if (pallet) {
+        pallet.reserve(this.id);
+        zone.reserveDelivery(this.id);
+        this.targetPallet = pallet;
+        this.targetZone = zone;
+        this.state = 'toPallet';
+        return true;
+      }
+    }
+
+    this.state = 'idle';
+    this.idleTimer = 0.2;
+    return false;
+  }
+
+  /**
+   * Reusable autonomous task selector that prioritizes direct assignments,
+   * then role specialties, then build phase order and proximity.
+   */
+  selectNextTask(zones, pallets) {
+    const scoreZone = (zone) => {
+      const priorityBonus = zone.zoneId === this.priorityZoneId ? -1000 : 0;
+      const specialtyBonus = this.hasSpecialtyFor(zone.materialType) ? -320 : 0;
+      const phaseScore = zone.phase * 140;
+      return priorityBonus + specialtyBonus + phaseScore + zone.distanceTo(this) * 0.25;
+    };
+
+    // 1. Prefer ready-to-build zones (specialty-weighted).
+    const readyZone = zones
+      .filter((z) => z.isReadyToBuild)
+      .sort((a, b) => scoreZone(a) - scoreZone(b))[0];
+
+    if (readyZone) {
+      this.targetZone = readyZone;
+      this.state = 'building';
+      return true;
+    }
+
+    // 2. Otherwise haul needed materials from a stocked pallet.
+    const candidateZones = zones
+      .filter((z) => z.needsMoreMaterial)
+      .sort((a, b) => scoreZone(a) - scoreZone(b));
+
+    for (const zone of candidateZones) {
+      const pallet = pallets.find((p) => p.type === zone.materialType && p.canReserve());
+      if (pallet) {
+        pallet.reserve(this.id);
+        zone.reserveDelivery(this.id);
+        this.targetPallet = pallet;
+        this.targetZone = zone;
+        this.state = 'toPallet';
+        return true;
+      }
+    }
+
+    this.priorityZoneId = null;
+    this.idleTimer = 0.45;
+    return false;
   }
 
   clampToWorld() {
@@ -96,7 +331,7 @@ export class Worker extends Entity {
     this.vx = nx * speed;
     this.vy = ny * speed;
     this.facing = Math.atan2(ny, nx);
-    this.walkPhase += dt * (this.isPlayer ? 13 : 10);
+    this.walkPhase += dt * (this.isPlayer ? 13 : 10 * this.roleMeta.speedMult);
     this.clampToWorld();
     return dist - step <= stopDistance;
   }
@@ -106,12 +341,20 @@ export class Worker extends Entity {
       this.hammerSoundCooldown -= dt;
     }
     if (this.isHammering) {
-      this.hammerTimer += dt * 11;
+      this.hammerTimer += dt * (this.role === 'electrician' ? 14 : 11);
+      this.sparkTimer += dt;
+      this.idleLookAngle = 0;
     } else if (this.isMoving) {
       this.hammerTimer = 0;
+      this.sparkTimer = 0;
+      this.idleLookAngle = 0;
     } else {
+      // Idle breathing & subtle head glance left/right
+      this.idleTimerAnim += dt;
       this.walkPhase += dt * 1.4;
+      this.idleLookAngle = Math.sin(this.idleTimerAnim * 1.15) * 0.24;
       this.hammerTimer = 0;
+      this.sparkTimer = 0;
     }
   }
 }
