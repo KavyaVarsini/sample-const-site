@@ -4,6 +4,7 @@ import { BackgroundLayer } from './backgroundRenderer.js';
 import { drawDeliveryBay } from './siteRenderer.js';
 import {
   drawMachinery,
+  drawBlockers,
   drawTowerCrane,
   drawAmbientEnvironment,
 } from './machineryRenderer.js';
@@ -104,7 +105,8 @@ export class Renderer {
     drawBuildZones(ctx, state);                // Layer 2a
     drawPallets(ctx, state);                   // Layer 2b
     drawMachinery(ctx, state);                 // Layer 3a
-    drawPointerMarker(ctx, input, state);      // Layer 3b
+    drawBlockers(ctx, state);                  // Layer 3b
+    drawPointerMarker(ctx, input, state);      // Layer 3c
     drawWorkers(ctx, state);                   // Layer 4
     drawTowerCrane(ctx, state);                // Layer 5
     drawAmbientEnvironment(ctx, state);        // Layer 6

@@ -592,3 +592,205 @@ function drawCloudBlob(ctx, x, y, scale) {
   ctx.fill();
   ctx.restore();
 }
+
+/**
+ * Draws moving construction blockers (forklifts, supply carts, temporary equipment)
+ * along with subtle patrol route indicators, safety halos, braking lights,
+ * and countdown rings so collisions & temporary blocks stay fair and readable.
+ */
+export function drawBlockers(ctx, state) {
+  const blockers = state.blockers || [];
+  if (blockers.length === 0) return;
+  const t = state.worldTime;
+
+  // 1. Subtle dashed patrol paths on the ground for fair anticipation
+  for (const b of blockers) {
+    if (b.waypoints.length < 2) continue;
+    ctx.save();
+    ctx.strokeStyle =
+      b.kind === 'forklift'
+        ? 'rgba(245, 179, 26, 0.28)'
+        : b.kind === 'cart'
+          ? 'rgba(249, 115, 22, 0.25)'
+          : 'rgba(239, 68, 68, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 8]);
+    ctx.beginPath();
+    ctx.moveTo(b.waypoints[0].x, b.waypoints[0].y);
+    for (let i = 1; i < b.waypoints.length; i += 1) {
+      ctx.lineTo(b.waypoints[i].x, b.waypoints[i].y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 2. Blocker bodies & warning halos
+  for (const b of blockers) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * (b.braking ? 12 : 6));
+    const isBlocking = b.blockingZones.length > 0;
+
+    ctx.save();
+    ctx.translate(b.x, b.y);
+
+    // Caution perimeter ring on ground
+    ctx.strokeStyle = isBlocking || b.braking
+      ? `rgba(239, 68, 68, ${0.42 + pulse * 0.42})`
+      : `rgba(245, 179, 26, ${0.26 + pulse * 0.22})`;
+    ctx.lineWidth = isBlocking || b.braking ? 2.6 : 1.6;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, b.radius + 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Rotate sprite toward movement heading
+    ctx.save();
+    ctx.rotate(b.facing);
+    if (b.kind === 'forklift') {
+      drawForkliftSprite(ctx, b, pulse);
+    } else if (b.kind === 'cart') {
+      drawDeliveryCartSprite(ctx, b);
+    } else {
+      drawTempEquipmentSprite(ctx, b, pulse);
+    }
+    ctx.restore();
+
+    // Pause countdown arc (fair indicator showing when blocker moves on)
+    if (b.isPaused) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.radius + 13, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(0, 0, b.radius + 13, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * (1 - b.pauseProgress));
+      ctx.stroke();
+    }
+
+    // Compact warning label chip
+    const chipColor = isBlocking || b.braking ? '#ef4444' : '#f5b31a';
+    const label = b.braking ? 'YIELD!' : isBlocking ? `BLOCKING` : b.shortLabel;
+    ctx.font = '800 8px "Consolas", monospace';
+    const w = ctx.measureText(label).width + 10;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    roundRect(ctx, -w * 0.5, -b.radius - 19, w, 13, 6);
+    ctx.fill();
+    ctx.fillStyle = chipColor;
+    ctx.textAlign = 'center';
+    ctx.fillText(label, 0, -b.radius - 9.5);
+
+    ctx.restore();
+  }
+}
+
+function drawForkliftSprite(ctx, b, pulse) {
+  // Soft shadow
+  ctx.fillStyle = PALETTE.shadow;
+  roundRect(ctx, -20, -13, 46, 30, 5);
+  ctx.fill();
+
+  // Rubber tires
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(-16, -16, 10, 5);
+  ctx.fillRect(4, -16, 10, 5);
+  ctx.fillRect(-16, 11, 10, 5);
+  ctx.fillRect(4, 11, 10, 5);
+
+  // Front steel forks + carried wooden pallet load
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(14, -9, 17, 3.5);
+  ctx.fillRect(14, 5.5, 17, 3.5);
+  ctx.fillStyle = '#c78b47';
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 1.2;
+  ctx.fillRect(18, -11, 13, 22);
+  ctx.strokeRect(18, -11, 13, 22);
+
+  // Yellow body & counterweight
+  ctx.fillStyle = '#f5b31a';
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 1.6;
+  roundRect(ctx, -20, -12, 34, 24, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Rear black hazard stripe counterweight
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(-20, -10, 8, 20);
+
+  // Roll cage overhead bars
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-8, -9, 16, 18);
+
+  // Beacon & brake tail lamps
+  ctx.fillStyle = `rgba(251, 191, 36, ${0.45 + pulse * 0.55})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (b.braking) {
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(-22, -9, 3, 5);
+    ctx.fillRect(-22, 4, 3, 5);
+  }
+}
+
+function drawDeliveryCartSprite(ctx) {
+  ctx.fillStyle = PALETTE.shadow;
+  roundRect(ctx, -18, -11, 38, 26, 4);
+  ctx.fill();
+
+  // Wheeled steel deck
+  ctx.fillStyle = '#475569';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.4;
+  roundRect(ctx, -17, -11, 34, 22, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Orange safety push-bar
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(-19, -11, 4, 22);
+
+  // Stacked bricks & pipes load
+  ctx.fillStyle = '#c8543d';
+  ctx.fillRect(-10, -8, 12, 16);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(4, -8, 10, 6);
+  ctx.fillRect(4, 2, 10, 6);
+}
+
+function drawTempEquipmentSprite(ctx, b, pulse) {
+  ctx.fillStyle = PALETTE.shadow;
+  roundRect(ctx, -20, -14, 44, 32, 5);
+  ctx.fill();
+
+  // Hazard deck base
+  ctx.fillStyle = '#334155';
+  roundRect(ctx, -20, -14, 40, 28, 4);
+  ctx.fill();
+  ctx.strokeStyle = '#f5b31a';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Inner scissor platform X-bars
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-14, -9); ctx.lineTo(14, 9);
+  ctx.moveTo(-14, 9); ctx.lineTo(14, -9);
+  ctx.stroke();
+
+  // Flashing amber corners
+  ctx.fillStyle = pulse > 0.5 ? '#fde047' : '#b45309';
+  ctx.beginPath();
+  ctx.arc(-16, -10, 2.5, 0, Math.PI * 2);
+  ctx.arc(16, -10, 2.5, 0, Math.PI * 2);
+  ctx.arc(-16, 10, 2.5, 0, Math.PI * 2);
+  ctx.arc(16, 10, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+}

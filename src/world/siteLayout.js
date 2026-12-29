@@ -46,6 +46,44 @@ export const SITES = [
       { x: 376, y: 626 },
       { x: 996, y: 626 },
     ],
+    blockers: [
+      {
+        id: 's1-forklift',
+        kind: 'forklift',
+        label: 'FORKLIFT #1',
+        speed: 58,
+        pauseDuration: 1.5,
+        radius: 22,
+        waypoints: [
+          { x: 392, y: 196 },
+          { x: 392, y: 585 },
+        ],
+      },
+      {
+        id: 's1-cart',
+        kind: 'cart',
+        label: 'SUPPLY CART',
+        speed: 46,
+        pauseDuration: 1.8,
+        radius: 17,
+        waypoints: [
+          { x: 460, y: 306 },
+          { x: 905, y: 306 },
+        ],
+      },
+      {
+        id: 's1-lift',
+        kind: 'equipment',
+        label: 'MOBILE LIFT',
+        speed: 38,
+        pauseDuration: 3.4,
+        radius: 21,
+        waypoints: [
+          { x: 958, y: 525 },
+          { x: 760, y: 588 },
+        ],
+      },
+    ],
     pallets: [
       { type: 'concrete', x: 164, y: 252, quantity: 6, maxQuantity: 10 },
       { type: 'timber', x: 164, y: 330, quantity: 6, maxQuantity: 10 },
@@ -162,6 +200,44 @@ export const SITES = [
       { x: 1002, y: 148 },
       { x: 426, y: 634 },
       { x: 1002, y: 634 },
+    ],
+    blockers: [
+      {
+        id: 's2-forklift',
+        kind: 'forklift',
+        label: 'FORKLIFT #2',
+        speed: 62,
+        pauseDuration: 1.4,
+        radius: 22,
+        waypoints: [
+          { x: 432, y: 192 },
+          { x: 432, y: 590 },
+        ],
+      },
+      {
+        id: 's2-cart',
+        kind: 'cart',
+        label: 'SUPPLY CART',
+        speed: 48,
+        pauseDuration: 1.7,
+        radius: 17,
+        waypoints: [
+          { x: 495, y: 326 },
+          { x: 945, y: 326 },
+        ],
+      },
+      {
+        id: 's2-compactor',
+        kind: 'equipment',
+        label: 'COMPACTOR',
+        speed: 40,
+        pauseDuration: 3.2,
+        radius: 21,
+        waypoints: [
+          { x: 520, y: 512 },
+          { x: 890, y: 512 },
+        ],
+      },
     ],
     pallets: [
       { type: 'concrete', x: 164, y: 252, quantity: 7, maxQuantity: 12 },

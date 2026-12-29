@@ -3,6 +3,7 @@ import { resetEntityIds } from '../entities/entity.js';
 import { MaterialPallet } from '../entities/material.js';
 import { BuildZone } from '../entities/buildZone.js';
 import { Worker } from '../entities/worker.js';
+import { SiteBlocker } from '../entities/blocker.js';
 import { Particle, FloatingText } from '../entities/particle.js';
 import { getSiteConfig } from './siteLayout.js';
 
@@ -35,6 +36,7 @@ export class GameState {
 
     this.pallets = this.site.pallets.map((p) => new MaterialPallet(p));
     this.zones = this.site.zones.map((z) => new BuildZone(z));
+    this.blockers = (this.site.blockers || []).map((b) => new SiteBlocker(b));
     this.particles = [];
     this.floatingTexts = [];
     this.craneAngle = -0.35;
@@ -684,11 +686,41 @@ export class GameState {
     }
 
     for (const pallet of this.pallets) pallet.update(simDt);
-    for (const zone of this.zones) zone.update(simDt);
+    for (const zone of this.zones) {
+      zone.update(simDt);
+      zone.obstructedBy = null;
+    }
+
+    // Update moving construction blockers & mark any obstructed build zones.
+    const allCrew = this.allCrew;
+    for (const blocker of this.blockers) {
+      blocker.update(simDt, allCrew);
+      blocker.blockingZones = [];
+      for (const zone of this.zones) {
+        if (blocker.isBlockingZone(zone)) {
+          zone.obstructedBy = blocker;
+          blocker.blockingZones.push(zone.zoneId);
+        }
+      }
+    }
+
+    // Update proximity warning flags before actor steps.
+    for (const actor of allCrew) {
+      actor.nearBlocker = this.blockers.some(
+        (b) => Math.hypot(actor.x - b.x, actor.y - b.y) <= b.hazardRadius + actor.radius
+      );
+    }
 
     this._updatePlayer(simDt, input);
     for (const worker of this.workers) {
       this._updateAIWorker(worker, simDt);
+    }
+
+    // Guarantee collision-safe separation around every blocker.
+    for (const actor of allCrew) {
+      for (const blocker of this.blockers) {
+        blocker.resolveActorCollision(actor);
+      }
     }
 
     this._updateEffects(simDt);
@@ -719,7 +751,7 @@ export class GameState {
       p.walkPhase += dt * 13;
       p.clampToWorld();
     } else if (input.pointerTarget) {
-      const arrived = p.moveToward(input.pointerTarget.x, input.pointerTarget.y, dt, 10);
+      const arrived = p.moveToward(input.pointerTarget.x, input.pointerTarget.y, dt, 10, this.blockers);
       if (arrived) {
         input.clearPointerTarget();
         this._tryPlayerInteract();
@@ -791,7 +823,7 @@ export class GameState {
         worker.state = 'idle';
         worker.idleTimer = 0.25;
       } else {
-        const arrived = worker.moveToward(pallet.x, pallet.y + 18, dt, 24);
+        const arrived = worker.moveToward(pallet.x, pallet.y + 18, dt, 24, this.blockers);
         if (arrived) {
           const picked = pallet.takeOne(worker.id);
           worker.targetPallet = null;
@@ -832,7 +864,7 @@ export class GameState {
 
       const targetZone = worker.targetZone;
       const stand = targetZone.closestStandPoint(worker.x, worker.y, 18);
-      const arrived = worker.moveToward(stand.x, stand.y, dt, 10);
+      const arrived = worker.moveToward(stand.x, stand.y, dt, 10, this.blockers);
       if (arrived) {
         this._depositToZone(worker, targetZone);
         worker.state = 'building';
@@ -845,7 +877,7 @@ export class GameState {
         worker.idleTimer = 0.2;
       } else {
         const stand = zone.closestStandPoint(worker.x, worker.y, 18);
-        const arrived = worker.moveToward(stand.x, stand.y, dt, 12);
+        const arrived = worker.moveToward(stand.x, stand.y, dt, 12, this.blockers);
         if (arrived) {
           this._workOnZone(worker, zone, dt);
         }

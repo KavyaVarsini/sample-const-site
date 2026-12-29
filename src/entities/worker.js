@@ -36,6 +36,7 @@ export class Worker extends Entity {
     // Interactive selection & hover state
     this.selected = false;
     this.hovered = false;
+    this.nearBlocker = false;
     this.tasksCompleted = 0;
     this.deliveriesCompleted = 0;
 
@@ -342,7 +343,7 @@ export class Worker extends Entity {
     this.y = Math.max(pad, Math.min(WORLD.height - pad, this.y));
   }
 
-  moveToward(tx, ty, dt, stopDistance = 4) {
+  moveToward(tx, ty, dt, stopDistance = 4, blockers = null) {
     const dx = tx - this.x;
     const dy = ty - this.y;
     const dist = Math.hypot(dx, dy);
@@ -351,15 +352,38 @@ export class Worker extends Entity {
       this.vy = 0;
       return true;
     }
+    let dirX = dx / dist;
+    let dirY = dy / dist;
+
+    // Blend smooth obstacle avoidance around moving forklifts, carts, and equipment.
+    if (Array.isArray(blockers) && blockers.length > 0) {
+      let ax = 0;
+      let ay = 0;
+      for (const b of blockers) {
+        const av = b.getAvoidanceVector(this.x, this.y, this.radius);
+        if (av.active) {
+          ax += av.x;
+          ay += av.y;
+        }
+      }
+      if (ax !== 0 || ay !== 0) {
+        dirX += ax * 1.15;
+        dirY += ay * 1.15;
+        const len = Math.hypot(dirX, dirY);
+        if (len > 0.001) {
+          dirX /= len;
+          dirY /= len;
+        }
+      }
+    }
+
     const speed = this.moveSpeed;
     const step = Math.min(dist, speed * dt);
-    const nx = dx / dist;
-    const ny = dy / dist;
-    this.x += nx * step;
-    this.y += ny * step;
-    this.vx = nx * speed;
-    this.vy = ny * speed;
-    this.facing = Math.atan2(ny, nx);
+    this.x += dirX * step;
+    this.y += dirY * step;
+    this.vx = dirX * speed;
+    this.vy = dirY * speed;
+    this.facing = Math.atan2(dirY, dirX);
     this.walkPhase += dt * (this.isPlayer ? 13 : 10 * this.roleMeta.speedMult);
     this.clampToWorld();
     return dist - step <= stopDistance;

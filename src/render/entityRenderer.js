@@ -87,6 +87,22 @@ export function drawBuildZones(ctx, state) {
       ctx.fill();
     }
 
+    // Obstructed hazard hatch overlay when a moving blocker occupies this zone
+    if (!zone.completed && zone.obstructedBy) {
+      ctx.save();
+      roundRect(ctx, zone.rectX, zone.rectY, zone.width, zone.height, 8);
+      ctx.clip();
+      ctx.strokeStyle = `rgba(239, 68, 68, ${0.22 + pulse * 0.16})`;
+      ctx.lineWidth = 6;
+      for (let hx = zone.rectX - zone.height; hx < zone.rectX + zone.width; hx += 22) {
+        ctx.beginPath();
+        ctx.moveTo(hx, zone.rectY + zone.height);
+        ctx.lineTo(hx + zone.height, zone.rectY);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Zone HUD badge centered on footprint with live requirement & blocker state
     const activeActors = state.getActiveActorsAtZone ? state.getActiveActorsAtZone(zone) : [];
     const taskStatus = zone.evaluateReadiness(activeActors);
@@ -677,6 +693,17 @@ function drawWorker(ctx, worker, worldTime) {
     ctx.ellipse(0, 7, 17 + pulse * 4, 10 + pulse * 2, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.globalAlpha = 1;
+  }
+
+  // Caution proximity warning halo when close to a moving forklift/cart/equipment
+  if (worker.nearBlocker) {
+    ctx.strokeStyle = `rgba(245, 179, 26, ${0.42 + pulse * 0.4})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 25 + pulse * 3, 15 + pulse * 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   // Contact shadow

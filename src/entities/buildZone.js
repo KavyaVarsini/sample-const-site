@@ -65,6 +65,7 @@ export class BuildZone extends Entity {
     this.blockNoticeCooldown = 0;
     this.lastActive = false;
     this.lastBlockReason = '';
+    this.obstructedBy = null; // SiteBlocker instance when physically obstructing work zone
 
     const baseCap = width * height >= 28000 ? 3 : 2;
     this.maxWorkers = Math.max(baseCap, this.requiredWorkers);
@@ -197,6 +198,21 @@ export class BuildZone extends Entity {
         hasRequiredRole: true,
         hasMinWorkers: true,
         presentCount: activeActors.length,
+      };
+    }
+
+    if (this.obstructedBy) {
+      return {
+        canExecute: false,
+        state: 'blocked',
+        code: 'obstructed',
+        reason: `BLOCKED: ${this.obstructedBy.shortLabel}`,
+        color: '#ef4444',
+        hasMaterials: this.delivered > 0 && this.progress < this.maxBuildableProgress() - 0.0001,
+        hasRequiredRole: !this.requiredRole || activeActors.some((actor) => actor.role === this.requiredRole),
+        hasMinWorkers: activeActors.length >= this.requiredWorkers,
+        presentCount: activeActors.length,
+        obstructed: true,
       };
     }
 
