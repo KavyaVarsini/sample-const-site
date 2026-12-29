@@ -11,7 +11,7 @@ import {
   findSolidAtPoint,
 } from './collisionSystem.js';
 import { Particle, FloatingText } from '../entities/particle.js';
-import { getSiteConfig } from './siteLayout.js';
+import { getSiteConfig, SITES } from './siteLayout.js';
 
 const WORKER_NAMES = ['Sam', 'Maya', 'Leo', 'Tariq', 'Nora', 'Ben', 'Jules', 'Owen', 'Kira'];
 
@@ -509,6 +509,74 @@ export class GameState {
     return Object.values(inv).filter((item) => item.isCritical || item.isLow);
   }
 
+  /**
+   * Computes a clear step-by-step objective & canvas highlight target
+   * so Level 1 guides players cleanly without pressure.
+   */
+  getGuidedObjective() {
+    const incomplete = this.zones.filter((z) => !z.completed).sort((a, b) => a.phase - b.phase);
+    if (incomplete.length === 0) {
+      return {
+        text: 'All construction tasks complete! Inspection passed.',
+        stepLabel: 'DONE',
+        targetType: null,
+        targetId: null,
+      };
+    }
+
+    const nextZone = incomplete[0];
+    const stepNum = this.zones.length - incomplete.length + 1;
+
+    if (!this.site.isTraining) {
+      return {
+        text: this.site.objective || `Complete all ${this.zones.length} construction tasks.`,
+        stepLabel: `LVL ${this.site.level || this.siteIndex + 1}`,
+        targetType: 'zone',
+        targetId: nextZone.zoneId,
+      };
+    }
+
+    // Context-aware training guidance
+    if (this.player.carrying) {
+      const dropZone = this.zones.find((z) => !z.completed && z.wantsSpecificDropoff(this.player.carrying));
+      if (dropZone) {
+        return {
+          text: `Step ${stepNum}: Deliver ${MATERIALS[this.player.carrying].label} to ${dropZone.name}.`,
+          stepLabel: `DROP`,
+          targetType: 'zone',
+          targetId: dropZone.zoneId,
+        };
+      }
+    }
+
+    if (nextZone.wantsDropoff) {
+      const mat = nextZone.materialType;
+      const matLabel = MATERIALS[mat].label;
+      return {
+        text: `Step ${stepNum}: Haul ${matLabel} to ${nextZone.name} (or drag a worker onto it).`,
+        stepLabel: `STEP ${stepNum}`,
+        targetType: 'pallet',
+        targetId: mat,
+      };
+    }
+
+    if (nextZone.requiredRole === 'mason') {
+      return {
+        text: `Step ${stepNum}: Assign the Mason to finish ${nextZone.name}.`,
+        stepLabel: `STEP ${stepNum}`,
+        targetType: 'zone',
+        targetId: nextZone.zoneId,
+      };
+    }
+
+    return {
+      text: `Step ${stepNum}: Build ${nextZone.name} to 100% by standing next to it or assigning crew.`,
+      stepLabel: `STEP ${stepNum}`,
+      targetType: 'zone',
+      targetId: nextZone.zoneId,
+    };
+  }
+
   getSnapshot() {
     const selected = this.getSelectedWorker();
     const nextRole = this.nextHireRole;
@@ -518,10 +586,20 @@ export class GameState {
     const activeTasks = tasks.filter((t) => t.statusState === 'active').length;
     const materialInventory = this.getMaterialInventory();
     const materialAlerts = Object.values(materialInventory).filter((m) => m.isCritical || m.isLow);
+    const nextIndex = (this.siteIndex + 1) % SITES.length;
+    const nextSite = SITES[nextIndex];
+    const hasNextLevel = this.siteIndex < SITES.length - 1;
     return {
       mode: this.mode,
       siteIndex: this.siteIndex,
+      levelNumber: this.site.level || this.siteIndex + 1,
+      totalLevels: SITES.length,
+      isTraining: Boolean(this.site.isTraining),
       siteName: this.site.name,
+      hasNextLevel,
+      nextSiteName: nextSite.name,
+      guidedObjective: this.getGuidedObjective(),
+      availableMaterials: this.pallets.map((p) => p.type),
       elapsed: this.elapsed,
       progress: this.overallProgress,
       phaseLabel: this.activePhaseLabel,

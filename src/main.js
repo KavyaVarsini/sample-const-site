@@ -64,6 +64,11 @@ function bootstrap() {
       input.setEnabled(true);
       loop.setPaused(false);
     },
+    selectLevel(levelIndex) {
+      audio.unlock();
+      input.clearPointerTarget();
+      state.loadSite(levelIndex, 'title');
+    },
     togglePause() {
       audio.unlock();
       if (state.mode === 'title' || state.mode === 'complete') return;

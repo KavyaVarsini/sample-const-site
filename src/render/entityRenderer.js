@@ -907,6 +907,54 @@ function drawWorkerTool(ctx, worker, swingOffset, worldTime) {
   }
 }
 
+export function drawGuidedIndicator(ctx, state) {
+  if (state.mode !== 'playing' || !state.site?.isTraining) return;
+  const guide = state.getGuidedObjective?.();
+  if (!guide || !guide.targetType || !guide.targetId) return;
+
+  let tx = 0;
+  let ty = 0;
+  if (guide.targetType === 'pallet') {
+    const pallet = state.pallets.find((p) => p.type === guide.targetId);
+    if (!pallet) return;
+    tx = pallet.x;
+    ty = pallet.y - 44;
+  } else {
+    const zone = state.zones.find((z) => z.zoneId === guide.targetId);
+    if (!zone || zone.completed) return;
+    tx = zone.x;
+    ty = zone.rectY - 18;
+  }
+
+  const bounce = Math.sin(state.worldTime * 5.2) * 5;
+  ctx.save();
+  ctx.translate(tx, ty + bounce);
+
+  ctx.font = '800 10px "Consolas", monospace';
+  const text = guide.stepLabel;
+  const w = Math.max(48, ctx.measureText(text).width + 14);
+  ctx.fillStyle = 'rgba(245, 179, 26, 0.96)';
+  roundRect(ctx, -w * 0.5, -16, w, 17, 8);
+  ctx.fill();
+  ctx.strokeStyle = '#1f2937';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Downward pointer arrow
+  ctx.fillStyle = '#f5b31a';
+  ctx.beginPath();
+  ctx.moveTo(-5, 1);
+  ctx.lineTo(5, 1);
+  ctx.lineTo(0, 8);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#111827';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, 0, -4);
+  ctx.restore();
+}
+
 export function drawEffects(ctx, state) {
   for (const p of state.particles) {
     ctx.save();

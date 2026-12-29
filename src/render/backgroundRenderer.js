@@ -139,11 +139,12 @@ export class BackgroundLayer {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Painted bay stalls for the 4 main yard pallets
+      // Painted bay stalls dynamically matching the site's actual yard pallets
       ctx.strokeStyle = 'rgba(245, 179, 26, 0.48)';
       ctx.lineWidth = 1.6;
-      for (const py of [222, 300, 378, 456]) {
-        ctx.strokeRect(124, py, 82, 62);
+      for (const p of site.pallets || []) {
+        if (p.type === 'electrical') continue;
+        ctx.strokeRect(p.x - 40, p.y - 30, 80, 60);
       }
 
       ctx.fillStyle = 'rgba(35, 42, 50, 0.66)';
@@ -152,22 +153,25 @@ export class BackgroundLayer {
       ctx.fillText(s.label, s.x + s.width * 0.5 + 14, s.y + 18);
       ctx.restore();
 
-      // Dedicated Electrical Supplies Lockup pad right beside the main yard
-      ctx.save();
-      ctx.fillStyle = 'rgba(14, 116, 144, 0.16)';
-      roundRect(ctx, 252, 464, 86, 86, 10);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(14, 165, 233, 0.72)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([7, 5]);
-      roundRect(ctx, 252, 464, 86, 86, 10);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(12, 74, 110, 0.78)';
-      ctx.font = '800 8.5px "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('ELECTRICAL', 295, 476);
-      ctx.restore();
+      // Dedicated Electrical Supplies Lockup pad only on sites with electrical supplies
+      const hasElectrical = (site.pallets || []).some((p) => p.type === 'electrical');
+      if (hasElectrical) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(14, 116, 144, 0.16)';
+        roundRect(ctx, 252, 464, 86, 86, 10);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.72)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 5]);
+        roundRect(ctx, 252, 464, 86, 86, 10);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(12, 74, 110, 0.78)';
+        ctx.font = '800 8.5px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('ELECTRICAL', 295, 476);
+        ctx.restore();
+      }
     }
 
     // 3. Active Construction Work Zone (excavated sandy soil + drafting grid)

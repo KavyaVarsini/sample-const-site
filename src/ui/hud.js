@@ -38,6 +38,10 @@ export class HUDController {
         timber: document.getElementById('mat-btn-timber'),
       },
       shortageBanner: document.getElementById('hud-shortage-banner'),
+      objectiveBanner: document.getElementById('hud-objective'),
+      objBadge: document.getElementById('obj-badge'),
+      objText: document.getElementById('obj-text'),
+      levelPills: Array.from(document.querySelectorAll('.level-pill')),
       hireBtn: document.getElementById('btn-hire'),
       hireTitle: document.getElementById('hire-title'),
       hireCost: document.getElementById('hire-cost'),
@@ -71,7 +75,10 @@ export class HUDController {
       overlayStart: document.getElementById('overlay-start'),
       overlayPause: document.getElementById('overlay-pause'),
       overlayComplete: document.getElementById('overlay-complete'),
+      completeEyebrow: document.getElementById('complete-eyebrow'),
       completeTitle: document.getElementById('complete-title'),
+      completeNextNote: document.getElementById('complete-next-note'),
+      completeTasks: document.getElementById('complete-tasks'),
       completeTime: document.getElementById('complete-time'),
       completeCash: document.getElementById('complete-cash'),
       completeCrew: document.getElementById('complete-crew'),
@@ -92,6 +99,15 @@ export class HUDController {
     this.el.btnPauseRestart.addEventListener('click', () => this.actions.restart());
     this.el.btnNextSite.addEventListener('click', () => this.actions.nextSite());
     this.el.btnReplaySite.addEventListener('click', () => this.actions.restart());
+    for (const pill of this.el.levelPills) {
+      pill.addEventListener('click', () => {
+        const levelIndex = Number(pill.dataset.level) || 0;
+        for (const p of this.el.levelPills) {
+          p.classList.toggle('is-active', p === pill);
+        }
+        this.actions.selectLevel(levelIndex);
+      });
+    }
 
     this.el.hireBtn.addEventListener('click', () => this.actions.hireWorker());
     this.el.deliveryBtn.addEventListener('click', () => this.actions.orderSupply());
@@ -155,15 +171,26 @@ export class HUDController {
       this.el.matElectrical.textContent = String(snap.materials.electrical ?? 0);
     }
 
-    // Highlight low/critical inventory chips and update delivery tooltips
+    // Show only material chips relevant to the active site (keeps Level 1 clean)
+    const available = Array.isArray(snap.availableMaterials) ? snap.availableMaterials : null;
     if (snap.materialInventory) {
       for (const [type, info] of Object.entries(snap.materialInventory)) {
         const btn = this.el.matBtns[type];
         if (!btn) continue;
+        btn.classList.toggle('hidden', Boolean(available && !available.includes(type)));
         btn.classList.toggle('is-critical', info.isCritical);
         btn.classList.toggle('is-low', info.isLow);
         btn.title = `${info.label}: ${info.stock}/${info.maxStock} (need ${info.needed}) — Click to order +${info.orderQty} ($${info.orderCost})`;
       }
+    }
+
+    // Active guided objective banner
+    if (snap.mode === 'playing' && snap.guidedObjective) {
+      this.el.objectiveBanner.classList.remove('hidden');
+      this.el.objBadge.textContent = snap.guidedObjective.stepLabel;
+      this.el.objText.textContent = snap.guidedObjective.text;
+    } else {
+      this.el.objectiveBanner.classList.add('hidden');
     }
 
     // Surface shortage warning banner for critical/low materials
@@ -236,7 +263,14 @@ export class HUDController {
     this.el.pauseBtn.classList.toggle('is-active', snap.mode === 'paused');
 
     if (snap.mode === 'complete') {
-      this.el.completeTitle.textContent = 'SITE COMPLETE';
+      const done = snap.taskSummary ? `${snap.taskSummary.completed}/${snap.taskSummary.total}` : 'ALL';
+      this.el.completeEyebrow.textContent = snap.isTraining ? 'TRAINING COMPLETE' : 'INSPECTION PASSED';
+      this.el.completeTitle.textContent = `LEVEL ${snap.levelNumber} COMPLETE`;
+      this.el.completeNextNote.textContent = snap.hasNextLevel
+        ? `Next: ${snap.nextSiteName}`
+        : 'All levels complete! Play again from Level 1.';
+      this.el.btnNextSite.textContent = snap.hasNextLevel ? 'Next Level' : 'Play Level 1';
+      this.el.completeTasks.textContent = done;
       this.el.completeTime.textContent = formatClock(snap.elapsed);
       this.el.completeCash.textContent = `$${snap.cash}`;
       this.el.completeCrew.textContent = String(snap.crewCount);

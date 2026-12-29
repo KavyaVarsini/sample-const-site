@@ -13,6 +13,7 @@ import {
   drawPallets,
   drawPointerMarker,
   drawWorkers,
+  drawGuidedIndicator,
   drawEffects,
 } from './entityRenderer.js';
 
@@ -110,7 +111,8 @@ export class Renderer {
     drawWorkers(ctx, state);                   // Layer 4
     drawTowerCrane(ctx, state);                // Layer 5
     drawAmbientEnvironment(ctx, state);        // Layer 6
-    drawEffects(ctx, state);                   // Layer 7
+    drawGuidedIndicator(ctx, state);           // Layer 7a (training guidance)
+    drawEffects(ctx, state);                   // Layer 7b
 
     ctx.restore();
   }

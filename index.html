@@ -84,6 +84,12 @@
           </section>
         </header>
 
+        <!-- Active level objective / guided step pill -->
+        <div id="hud-objective" class="objective-banner hidden" role="status">
+          <span id="obj-badge" class="obj-badge">STEP 1</span>
+          <span id="obj-text" class="obj-text">Haul Cement to Training Pad</span>
+        </div>
+
         <!-- Material shortage alert banner -->
         <button id="hud-shortage-banner" class="shortage-banner hidden" type="button" title="Click to deliver the shortage material"></button>
 
@@ -177,6 +183,11 @@
               <span><i class="legend-dot dot-electrician"></i> Electrician</span>
               <span><i class="legend-dot dot-worker"></i> Labourer</span>
             </div>
+            <div class="level-select-row" role="group" aria-label="Choose starting level">
+              <button type="button" class="level-pill is-active" data-level="0">Lvl 1 • Training</button>
+              <button type="button" class="level-pill" data-level="1">Lvl 2 • Workshop</button>
+              <button type="button" class="level-pill" data-level="2">Lvl 3 • Harbor</button>
+            </div>
             <button id="btn-start" class="overlay-cta" type="button">Start Shift</button>
           </div>
         </div>
@@ -202,15 +213,20 @@
         <div class="overlay-card overlay-compact">
           <div class="hazard-stripe hazard-complete"></div>
           <div class="overlay-body">
-            <p class="overlay-eyebrow">INSPECTION PASSED</p>
-            <h2 id="complete-title" class="overlay-title">SITE COMPLETE</h2>
+            <p id="complete-eyebrow" class="overlay-eyebrow">INSPECTION PASSED</p>
+            <h2 id="complete-title" class="overlay-title">LEVEL COMPLETE</h2>
+            <p id="complete-next-note" class="complete-next-note">Next: Level 2 — Timber Workshop</p>
             <div class="complete-stats">
               <div>
-                <span class="stat-label">SHIFT TIME</span>
+                <span class="stat-label">TASKS</span>
+                <strong id="complete-tasks">2/2</strong>
+              </div>
+              <div>
+                <span class="stat-label">TIME</span>
                 <strong id="complete-time">00:00</strong>
               </div>
               <div>
-                <span class="stat-label">FINAL BUDGET</span>
+                <span class="stat-label">BUDGET</span>
                 <strong id="complete-cash">$0</strong>
               </div>
               <div>
