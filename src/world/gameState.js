@@ -88,6 +88,7 @@ export class GameState {
     }
 
     this.events.emit('state:loaded', this.getSnapshot());
+    return true;
   }
 
   _spawnAIWorker(seedIndex = this.workers.length, explicitRole = null) {
