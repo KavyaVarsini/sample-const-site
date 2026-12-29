@@ -1,16 +1,18 @@
 import { Entity } from './entity.js';
-import { MATERIALS, WORKER_ROLES } from '../core/config.js';
+import { MATERIALS, WORKER_ROLES, normalizeMaterialType } from '../core/config.js';
 
 /**
- * Blueprint construction task zone that enforces material, minimum worker count,
- * and specialist role requirements before allowing progress to advance.
+ * Blueprint construction task zone supporting single- or multi-material
+ * requirements (cement, bricks, steel, electrical supplies, timber),
+ * minimum worker count, and specialist role gating.
  */
 export class BuildZone extends Entity {
   constructor({
     id,
     name,
     phase = 1,
-    materialType,
+    materialType = 'concrete',
+    materials = null,
     requiredRole = null,
     requiredWorkers = 1,
     x,
@@ -25,16 +27,35 @@ export class BuildZone extends Entity {
     this.zoneId = id;
     this.name = name;
     this.phase = phase;
-    this.materialType = materialType;
     this.requiredRole = requiredRole; // 'mason' | 'electrician' | 'laborer' | null
     this.requiredWorkers = Math.max(1, requiredWorkers);
     this.rectX = x;
     this.rectY = y;
     this.width = width;
     this.height = height;
-    this.required = required;
-    this.delivered = 0;
-    this.reservedIncoming = new Map();
+
+    // Build normalized per-material requirement map
+    this.requirements = {};
+    if (materials && typeof materials === 'object') {
+      for (const [rawType, qty] of Object.entries(materials)) {
+        const type = normalizeMaterialType(rawType);
+        const amount = Math.max(0, Number(qty) || 0);
+        if (amount > 0) {
+          this.requirements[type] = (this.requirements[type] || 0) + amount;
+        }
+      }
+    } else {
+      const type = normalizeMaterialType(materialType);
+      this.requirements[type] = Math.max(1, required);
+    }
+
+    this.materialTypes = Object.keys(this.requirements);
+    this.deliveredByType = {};
+    this.reservedByType = {}; // workerId -> materialType
+    for (const type of this.materialTypes) {
+      this.deliveredByType[type] = 0;
+    }
+
     this.buildTime = buildTime;
     this.progress = 0; // 0..1
     this.visual = visual;
@@ -45,10 +66,32 @@ export class BuildZone extends Entity {
     this.lastActive = false;
     this.lastBlockReason = '';
 
-    // Max simultaneous AI workers allocated to this zone (never below requiredWorkers).
     const baseCap = width * height >= 28000 ? 3 : 2;
     this.maxWorkers = Math.max(baseCap, this.requiredWorkers);
     this.radius = Math.max(width, height) * 0.45 + 26;
+  }
+
+  get required() {
+    return this.materialTypes.reduce((sum, t) => sum + this.requirements[t], 0);
+  }
+
+  get delivered() {
+    return this.materialTypes.reduce((sum, t) => sum + (this.deliveredByType[t] || 0), 0);
+  }
+
+  // Backwards-compatible setter used by unit tests/scripts for single-material zones.
+  set delivered(value) {
+    let remaining = Math.max(0, Math.min(this.required, value));
+    for (const t of this.materialTypes) {
+      const take = Math.min(this.requirements[t], remaining);
+      this.deliveredByType[t] = take;
+      remaining -= take;
+    }
+  }
+
+  get materialType() {
+    const needed = this.materialTypes.find((t) => (this.deliveredByType[t] || 0) < this.requirements[t]);
+    return needed || this.materialTypes[0] || 'concrete';
   }
 
   get meta() {
@@ -59,16 +102,82 @@ export class BuildZone extends Entity {
     return this.requiredRole ? WORKER_ROLES[this.requiredRole] || null : null;
   }
 
+  reservedCountForType(type) {
+    let count = 0;
+    for (const t of Object.values(this.reservedByType)) {
+      if (t === type) count += 1;
+    }
+    return count;
+  }
+
+  getMissingMaterials() {
+    const missing = [];
+    for (const type of this.materialTypes) {
+      const remaining = this.requirements[type] - (this.deliveredByType[type] || 0);
+      if (remaining > 0) {
+        missing.push({
+          type,
+          short: MATERIALS[type].short,
+          label: MATERIALS[type].label,
+          delivered: this.deliveredByType[type] || 0,
+          required: this.requirements[type],
+          remaining,
+          reserved: this.reservedCountForType(type),
+        });
+      }
+    }
+    return missing;
+  }
+
+  getMaterialBreakdown() {
+    return this.materialTypes.map((type) => ({
+      type,
+      short: MATERIALS[type].short,
+      label: MATERIALS[type].label,
+      accent: MATERIALS[type].accent,
+      delivered: this.deliveredByType[type] || 0,
+      required: this.requirements[type],
+      remaining: Math.max(0, this.requirements[type] - (this.deliveredByType[type] || 0)),
+      complete: (this.deliveredByType[type] || 0) >= this.requirements[type],
+    }));
+  }
+
+  needsMaterialType(type) {
+    if (this.completed || !(type in this.requirements)) return false;
+    return (this.deliveredByType[type] || 0) < this.requirements[type];
+  }
+
+  wantsSpecificDropoff(type) {
+    return this.needsMaterialType(type);
+  }
+
   get isReadyToBuild() {
     return !this.completed && this.delivered > 0 && this.progress < this.maxBuildableProgress();
   }
 
   get needsMoreMaterial() {
-    return !this.completed && this.delivered + this.reservedIncoming.size < this.required;
+    if (this.completed) return false;
+    return this.materialTypes.some(
+      (t) => (this.deliveredByType[t] || 0) + this.reservedCountForType(t) < this.requirements[t]
+    );
   }
 
   get wantsDropoff() {
     return !this.completed && this.delivered < this.required;
+  }
+
+  getNextUnreservedMaterial(pallets = null) {
+    for (const type of this.materialTypes) {
+      const unreserved =
+        this.requirements[type] -
+        (this.deliveredByType[type] || 0) -
+        this.reservedCountForType(type);
+      if (unreserved <= 0) continue;
+      if (!pallets) return type;
+      const hasStock = pallets.some((p) => p.type === type && p.canReserve());
+      if (hasStock) return type;
+    }
+    return null;
   }
 
   maxBuildableProgress() {
@@ -76,10 +185,6 @@ export class BuildZone extends Entity {
     return Math.min(1, this.delivered / this.required);
   }
 
-  /**
-   * Evaluates whether task execution is currently allowed given the actors
-   * present/assigned at this zone. Incomplete assignments strictly block progress.
-   */
   evaluateReadiness(activeActors = []) {
     if (this.completed) {
       return {
@@ -101,11 +206,16 @@ export class BuildZone extends Entity {
     const hasMinWorkers = activeActors.length >= this.requiredWorkers;
 
     if (!hasMaterials) {
+      const nextMat = this.materialTypes.find(
+        (t) => (this.deliveredByType[t] || 0) < this.requirements[t]
+      );
+      const short = nextMat ? MATERIALS[nextMat].short : this.meta.short;
       return {
         canExecute: false,
         state: 'blocked',
         code: 'needsMaterial',
-        reason: `NEED ${this.meta.short}`,
+        reason: `NEED ${short}`,
+        missingMaterial: nextMat || this.materialType,
         color: '#f97316',
         hasMaterials: false,
         hasRequiredRole,
@@ -164,6 +274,7 @@ export class BuildZone extends Entity {
       phase: this.phase,
       materialType: this.materialType,
       materialShort: this.meta.short,
+      materials: this.getMaterialBreakdown(),
       delivered: this.delivered,
       required: this.required,
       requiredRole: this.requiredRole,
@@ -184,23 +295,28 @@ export class BuildZone extends Entity {
     };
   }
 
-  reserveDelivery(workerId) {
-    if (!this.needsMoreMaterial) return false;
-    this.reservedIncoming.set(workerId, true);
-    return true;
+  reserveDelivery(workerId, materialType = null) {
+    const type = materialType || this.getNextUnreservedMaterial();
+    if (!type || !(type in this.requirements)) return false;
+    if ((this.deliveredByType[type] || 0) + this.reservedCountForType(type) >= this.requirements[type]) {
+      return false;
+    }
+    this.reservedByType[workerId] = type;
+    return type;
   }
 
   releaseDelivery(workerId) {
-    this.reservedIncoming.delete(workerId);
+    delete this.reservedByType[workerId];
   }
 
   depositMaterial(materialType, workerId = null) {
+    const type = normalizeMaterialType(materialType);
     if (workerId !== null) {
-      this.reservedIncoming.delete(workerId);
+      delete this.reservedByType[workerId];
     }
-    if (this.completed || materialType !== this.materialType) return false;
-    if (this.delivered >= this.required) return false;
-    this.delivered += 1;
+    if (this.completed || !(type in this.requirements)) return false;
+    if ((this.deliveredByType[type] || 0) >= this.requirements[type]) return false;
+    this.deliveredByType[type] = (this.deliveredByType[type] || 0) + 1;
     this.flashTimer = 0.3;
     return true;
   }
@@ -210,7 +326,6 @@ export class BuildZone extends Entity {
     const cap = this.maxBuildableProgress();
     if (this.progress >= cap - 0.0001) return false;
 
-    // Optional strict execution gate when caller supplies activeActors.
     if (Array.isArray(activeActors)) {
       const check = this.evaluateReadiness(activeActors);
       if (!check.canExecute) {
@@ -249,7 +364,6 @@ export class BuildZone extends Entity {
     if (dist > 1) {
       return { x: cx + (dx / dist) * margin, y: cy + (dy / dist) * margin };
     }
-    // Inside zone: nudge to nearest outer border.
     const left = Math.abs(fromX - this.rectX);
     const right = Math.abs(this.rectX + this.width - fromX);
     const top = Math.abs(fromY - this.rectY);

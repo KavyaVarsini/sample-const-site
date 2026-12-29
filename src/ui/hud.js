@@ -29,6 +29,15 @@ export class HUDController {
       matTimber: document.getElementById('hud-mat-timber'),
       matBrick: document.getElementById('hud-mat-brick'),
       matSteel: document.getElementById('hud-mat-steel'),
+      matElectrical: document.getElementById('hud-mat-electrical'),
+      matBtns: {
+        concrete: document.getElementById('mat-btn-concrete'),
+        brick: document.getElementById('mat-btn-brick'),
+        steel: document.getElementById('mat-btn-steel'),
+        electrical: document.getElementById('mat-btn-electrical'),
+        timber: document.getElementById('mat-btn-timber'),
+      },
+      shortageBanner: document.getElementById('hud-shortage-banner'),
       hireBtn: document.getElementById('btn-hire'),
       hireTitle: document.getElementById('hire-title'),
       hireCost: document.getElementById('hire-cost'),
@@ -88,6 +97,17 @@ export class HUDController {
     this.el.deliveryBtn.addEventListener('click', () => this.actions.orderSupply());
     this.el.resetBtn.addEventListener('click', () => this.actions.restart());
     this.el.pauseBtn.addEventListener('click', () => this.actions.togglePause());
+    for (const [type, btn] of Object.entries(this.el.matBtns)) {
+      if (btn) {
+        btn.addEventListener('click', () => this.actions.orderMaterial(type));
+      }
+    }
+    this._shortageTargetType = null;
+    this.el.shortageBanner.addEventListener('click', () => {
+      if (this._shortageTargetType) {
+        this.actions.orderMaterial(this._shortageTargetType);
+      }
+    });
     this.el.wiClose.addEventListener('click', () => this.actions.clearSelection());
     this.el.wiAutoBtn.addEventListener('click', () => {
       if (this._selectedWorkerId !== null) {
@@ -131,6 +151,34 @@ export class HUDController {
     this.el.matTimber.textContent = String(snap.materials.timber ?? 0);
     this.el.matBrick.textContent = String(snap.materials.brick ?? 0);
     this.el.matSteel.textContent = String(snap.materials.steel ?? 0);
+    if (this.el.matElectrical) {
+      this.el.matElectrical.textContent = String(snap.materials.electrical ?? 0);
+    }
+
+    // Highlight low/critical inventory chips and update delivery tooltips
+    if (snap.materialInventory) {
+      for (const [type, info] of Object.entries(snap.materialInventory)) {
+        const btn = this.el.matBtns[type];
+        if (!btn) continue;
+        btn.classList.toggle('is-critical', info.isCritical);
+        btn.classList.toggle('is-low', info.isLow);
+        btn.title = `${info.label}: ${info.stock}/${info.maxStock} (need ${info.needed}) — Click to order +${info.orderQty} ($${info.orderCost})`;
+      }
+    }
+
+    // Surface shortage warning banner for critical/low materials
+    const alerts = snap.materialAlerts || [];
+    const critical = alerts.find((a) => a.isCritical) || alerts[0] || null;
+    if (snap.mode === 'playing' && critical) {
+      this._shortageTargetType = critical.id;
+      this.el.shortageBanner.classList.remove('hidden');
+      this.el.shortageBanner.textContent = critical.isCritical
+        ? `⚠ SHORTAGE: ${critical.label} OUT (need ${critical.needed}) — Click to order +${critical.orderQty} ($${critical.orderCost})`
+        : `⚠ LOW STOCK: ${critical.label} (${critical.stock} left) — Click to order +${critical.orderQty} ($${critical.orderCost})`;
+    } else {
+      this._shortageTargetType = null;
+      this.el.shortageBanner.classList.add('hidden');
+    }
 
     if (this.el.hireTitle) {
       const compactRole = (snap.nextHireRoleLabel || 'Worker').replace('General ', '');
@@ -233,8 +281,15 @@ export class HUDController {
         : `Click to assign selected worker to ${t.name}`;
 
       const pct = Math.round(t.progress * 100);
-      const matClass = t.delivered >= t.required ? 'is-met' : t.delivered > 0 ? '' : 'is-missing';
       const crewClass = t.hasMinWorkers ? 'is-met' : 'is-missing';
+      const matChips = Array.isArray(t.materials) && t.materials.length > 0
+        ? t.materials
+            .map((m) => {
+              const cls = m.complete ? 'is-met' : m.delivered > 0 ? '' : 'is-missing';
+              return `<span class="tt-req ${cls}">${m.short} ${m.delivered}/${m.required}</span>`;
+            })
+            .join('')
+        : `<span class="tt-req">${t.materialShort} ${t.delivered}/${t.required}</span>`;
       const roleChip = t.requiredRoleShort
         ? `<span class="tt-req ${t.hasRequiredRole ? 'is-met' : 'is-missing'}">${t.requiredRoleShort}</span>`
         : '';
@@ -245,7 +300,7 @@ export class HUDController {
         `<span class="tt-badge" style="background:${t.statusColor}">${t.completed ? 'DONE' : t.statusReason}</span>` +
         `</div>` +
         `<div class="tt-reqs">` +
-        `<span class="tt-req ${matClass}">${t.materialShort} ${t.delivered}/${t.required}</span>` +
+        matChips +
         `<span class="tt-req ${crewClass}">CREW ${t.activeWorkers}/${t.requiredWorkers}</span>` +
         roleChip +
         `</div>` +

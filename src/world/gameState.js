@@ -1,4 +1,4 @@
-import { GAME, MATERIALS, MATERIAL_LIST, HIRE_ROLE_ORDER, WORKER_ROLES } from '../core/config.js';
+import { GAME, MATERIALS, MATERIAL_LIST, HIRE_ROLE_ORDER, WORKER_ROLES, normalizeMaterialType } from '../core/config.js';
 import { resetEntityIds } from '../entities/entity.js';
 import { MaterialPallet } from '../entities/material.js';
 import { BuildZone } from '../entities/buildZone.js';
@@ -189,8 +189,8 @@ export class GameState {
 
     const hasMatAvailable =
       zone.isReadyToBuild ||
-      worker.carrying === zone.materialType ||
-      this.pallets.some((p) => p.type === zone.materialType && p.canReserve());
+      (worker.carrying && zone.wantsSpecificDropoff(worker.carrying)) ||
+      Boolean(zone.getNextUnreservedMaterial(this.pallets));
     if (!hasMatAvailable && zone.wantsDropoff) {
       const matLabel = MATERIALS[zone.materialType]?.short || zone.materialType.toUpperCase();
       return {
@@ -416,6 +416,53 @@ export class GameState {
     return totals;
   }
 
+  /**
+   * Computes live inventory, remaining task demand, capacity, and shortage flags
+   * for every material type.
+   */
+  getMaterialInventory() {
+    const inventory = {};
+    for (const type of MATERIAL_LIST) {
+      const meta = MATERIALS[type];
+      const pallets = this.pallets.filter((p) => p.type === type);
+      const stock = pallets.reduce((sum, p) => sum + p.quantity, 0);
+      const maxStock = pallets.reduce((sum, p) => sum + p.maxQuantity, 0);
+      let needed = 0;
+      for (const zone of this.zones) {
+        if (zone.completed || !(type in zone.requirements)) continue;
+        needed += Math.max(0, zone.requirements[type] - (zone.deliveredByType[type] || 0));
+      }
+      const carryingCount = this.allCrew.filter((w) => w.carrying === type).length;
+      const effectiveNeeded = Math.max(0, needed - carryingCount);
+      const isCritical = stock === 0 && effectiveNeeded > 0;
+      const isLow = !isCritical && stock <= meta.lowThreshold && effectiveNeeded > 0;
+      const isShort = stock < effectiveNeeded;
+      inventory[type] = {
+        id: type,
+        label: meta.label,
+        short: meta.short,
+        color: meta.color,
+        accent: meta.accent,
+        stock,
+        maxStock,
+        needed,
+        carryingCount,
+        orderCost: meta.orderCost,
+        orderQty: meta.orderQty,
+        isCritical,
+        isLow,
+        isShort,
+        canOrder: this.cash >= meta.orderCost && stock < maxStock,
+      };
+    }
+    return inventory;
+  }
+
+  getMaterialAlerts() {
+    const inv = this.getMaterialInventory();
+    return Object.values(inv).filter((item) => item.isCritical || item.isLow);
+  }
+
   getSnapshot() {
     const selected = this.getSelectedWorker();
     const nextRole = this.nextHireRole;
@@ -423,6 +470,8 @@ export class GameState {
     const completedTasks = tasks.filter((t) => t.completed).length;
     const blockedTasks = tasks.filter((t) => t.statusState === 'blocked').length;
     const activeTasks = tasks.filter((t) => t.statusState === 'active').length;
+    const materialInventory = this.getMaterialInventory();
+    const materialAlerts = Object.values(materialInventory).filter((m) => m.isCritical || m.isLow);
     return {
       mode: this.mode,
       siteIndex: this.siteIndex,
@@ -436,6 +485,8 @@ export class GameState {
       nextHireRoleLabel: nextRole.label,
       deliveryCost: GAME.deliveryCost,
       materials: this.getMaterialTotals(),
+      materialInventory,
+      materialAlerts,
       carrying: this.player.carrying,
       canHire: this.cash >= this.hireCost && this.workers.length < 8,
       canOrder: this.cash >= GAME.deliveryCost,
@@ -539,6 +590,40 @@ export class GameState {
       this.events.emit('sfx:cash');
       this.events.emit('hud:toast', 'Supply truck unloaded materials');
     }
+    this.events.emit('state:changed', this.getSnapshot());
+    return true;
+  }
+
+  /**
+   * Targeted delivery for a single material type (cement, bricks, steel, electrical, timber).
+   */
+  orderMaterial(rawType) {
+    if (this.mode !== 'playing') return false;
+    const type = normalizeMaterialType(rawType);
+    const meta = MATERIALS[type];
+    const pallet = this.pallets.find((p) => p.type === type);
+    if (!pallet) return false;
+
+    if (pallet.quantity >= pallet.maxQuantity) {
+      this.events.emit('hud:toast', `${meta.label} storage is already full`);
+      this.events.emit('sfx:invalid');
+      return false;
+    }
+
+    if (this.cash < meta.orderCost) {
+      this.events.emit('hud:toast', `Need $${meta.orderCost} to order ${meta.label}`);
+      this.events.emit('sfx:invalid');
+      return false;
+    }
+
+    this.cash -= meta.orderCost;
+    const added = pallet.restock(meta.orderQty);
+    this.truckActive = true;
+    this.truckTimer = 2.2;
+    this._spawnDustBurst(pallet.x, pallet.y, 9, meta.accent);
+    this._spawnFloatingText(pallet.x, pallet.y - 28, `+${added} ${meta.short}`, meta.accent);
+    this.events.emit('sfx:cash');
+    this.events.emit('hud:toast', `Delivered +${added} ${meta.label} (-$${meta.orderCost})`);
     this.events.emit('state:changed', this.getSnapshot());
     return true;
   }
@@ -723,14 +808,14 @@ export class GameState {
       }
     } else if (worker.state === 'toZone') {
       const zone = worker.targetZone;
-      if (!zone || zone.completed || !zone.wantsDropoff) {
-        // Re-target another matching zone if possible.
+      if (!zone || zone.completed || !zone.wantsSpecificDropoff(worker.carrying)) {
+        // Re-target another incomplete zone needing this exact material.
         if (worker.targetZone) worker.targetZone.releaseDelivery(worker.id);
         const fallback = this.zones.find(
-          (z) => !z.completed && z.materialType === worker.carrying && z.wantsDropoff
+          (z) => !z.completed && z.wantsSpecificDropoff(worker.carrying)
         );
         if (fallback) {
-          fallback.reserveDelivery(worker.id);
+          fallback.reserveDelivery(worker.id, worker.carrying);
           worker.targetZone = fallback;
         } else {
           // Put material back on matching pallet so nothing is lost.
@@ -855,7 +940,7 @@ export class GameState {
 
   _findNearbyZoneForDrop(actor, materialType, bonusRadius = 0) {
     for (const zone of this.zones) {
-      if (zone.completed || zone.materialType !== materialType || !zone.wantsDropoff) continue;
+      if (zone.completed || !zone.wantsSpecificDropoff(materialType)) continue;
       if (zone.distanceToEdge(actor.x, actor.y) <= GAME.interactRadius * 0.65 + bonusRadius) {
         return zone;
       }

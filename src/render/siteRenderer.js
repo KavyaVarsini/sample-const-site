@@ -51,7 +51,9 @@ export function drawDeliveryBay(ctx, bay, state) {
     ctx.fillStyle = '#c8543d';
     ctx.fillRect(tx + 38, ty + 10, 26, 12);
     ctx.fillStyle = '#547da3';
-    ctx.fillRect(tx + 12, ty + 26, 48, 12);
+    ctx.fillRect(tx + 10, ty + 26, 30, 12);
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(tx + 44, ty + 26, 22, 12);
     // Cab
     ctx.fillStyle = '#f5b31a';
     roundRect(ctx, tx + 78, ty + 2, 34, 44, 6);

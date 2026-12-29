@@ -238,9 +238,9 @@ export class Worker extends Entity {
     this.releaseReservations();
     this.priorityZoneId = zone.zoneId;
 
-    // If already carrying matching material, go straight there.
-    if (this.carrying === zone.materialType && zone.wantsDropoff) {
-      zone.reserveDelivery(this.id);
+    // If already carrying a material this zone still needs, go straight there.
+    if (this.carrying && zone.wantsSpecificDropoff(this.carrying)) {
+      zone.reserveDelivery(this.id, this.carrying);
       this.targetZone = zone;
       this.state = 'toZone';
       return true;
@@ -259,11 +259,12 @@ export class Worker extends Entity {
       return true;
     }
 
-    if (zone.needsMoreMaterial) {
-      const pallet = pallets.find((p) => p.type === zone.materialType && p.canReserve());
+    const nextType = zone.getNextUnreservedMaterial(pallets);
+    if (nextType) {
+      const pallet = pallets.find((p) => p.type === nextType && p.canReserve());
       if (pallet) {
         pallet.reserve(this.id);
-        zone.reserveDelivery(this.id);
+        zone.reserveDelivery(this.id, nextType);
         this.targetPallet = pallet;
         this.targetZone = zone;
         this.state = 'toPallet';
@@ -307,10 +308,12 @@ export class Worker extends Entity {
       .sort((a, b) => scoreZone(a) - scoreZone(b));
 
     for (const zone of candidateZones) {
-      const pallet = pallets.find((p) => p.type === zone.materialType && p.canReserve());
+      const nextType = zone.getNextUnreservedMaterial(pallets);
+      if (!nextType) continue;
+      const pallet = pallets.find((p) => p.type === nextType && p.canReserve());
       if (pallet) {
         pallet.reserve(this.id);
-        zone.reserveDelivery(this.id);
+        zone.reserveDelivery(this.id, nextType);
         this.targetPallet = pallet;
         this.targetZone = zone;
         this.state = 'toPallet';

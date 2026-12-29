@@ -51,6 +51,14 @@ export class MaterialPallet extends Entity {
     return this.type;
   }
 
+  isLow() {
+    return this.quantity > 0 && this.quantity <= this.meta.lowThreshold;
+  }
+
+  isEmpty() {
+    return this.quantity <= 0;
+  }
+
   restock(amount) {
     const added = Math.min(amount, this.maxQuantity - this.quantity);
     this.quantity += added;

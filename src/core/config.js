@@ -28,11 +28,14 @@ export const GAME = {
 export const MATERIALS = {
   concrete: {
     id: 'concrete',
-    label: 'Concrete',
-    short: 'CON',
+    label: 'Cement',
+    short: 'CEM',
     color: '#9aa3ad',
     accent: '#cfd6de',
     dark: '#636c75',
+    orderCost: 18,
+    orderQty: 3,
+    lowThreshold: 2,
   },
   timber: {
     id: 'timber',
@@ -41,14 +44,20 @@ export const MATERIALS = {
     color: '#c78b47',
     accent: '#e2b174',
     dark: '#8a5923',
+    orderCost: 18,
+    orderQty: 3,
+    lowThreshold: 2,
   },
   brick: {
     id: 'brick',
-    label: 'Brick',
+    label: 'Bricks',
     short: 'BRK',
     color: '#c8543d',
     accent: '#e17c65',
     dark: '#873324',
+    orderCost: 20,
+    orderQty: 3,
+    lowThreshold: 2,
   },
   steel: {
     id: 'steel',
@@ -57,10 +66,31 @@ export const MATERIALS = {
     color: '#547da3',
     accent: '#82aad0',
     dark: '#314f6c',
+    orderCost: 26,
+    orderQty: 3,
+    lowThreshold: 2,
+  },
+  electrical: {
+    id: 'electrical',
+    label: 'Electrical',
+    short: 'ELC',
+    color: '#0ea5e9',
+    accent: '#7dd3fc',
+    dark: '#0369a1',
+    orderCost: 28,
+    orderQty: 3,
+    lowThreshold: 2,
   },
 };
 
 export const MATERIAL_LIST = Object.keys(MATERIALS);
+
+export function normalizeMaterialType(type) {
+  if (type === 'cement') return 'concrete';
+  if (type === 'bricks') return 'brick';
+  if (type === 'electric' || type === 'wiring') return 'electrical';
+  return MATERIALS[type] ? type : 'concrete';
+}
 
 export const PALETTE = {
   grassEdge: '#6f9154',

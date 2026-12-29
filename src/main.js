@@ -96,6 +96,10 @@ function bootstrap() {
       audio.unlock();
       state.orderSupply(false);
     },
+    orderMaterial(type) {
+      audio.unlock();
+      state.orderMaterial(type);
+    },
     clearSelection() {
       state.clearSelection();
     },

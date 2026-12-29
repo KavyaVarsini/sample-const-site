@@ -139,7 +139,7 @@ export class BackgroundLayer {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Painted bay stalls for the 4 material pallets
+      // Painted bay stalls for the 4 main yard pallets
       ctx.strokeStyle = 'rgba(245, 179, 26, 0.48)';
       ctx.lineWidth = 1.6;
       for (const py of [222, 300, 378, 456]) {
@@ -150,6 +150,23 @@ export class BackgroundLayer {
       ctx.font = '800 11px "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(s.label, s.x + s.width * 0.5 + 14, s.y + 18);
+      ctx.restore();
+
+      // Dedicated Electrical Supplies Lockup pad right beside the main yard
+      ctx.save();
+      ctx.fillStyle = 'rgba(14, 116, 144, 0.16)';
+      roundRect(ctx, 252, 464, 86, 86, 10);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(14, 165, 233, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      roundRect(ctx, 252, 464, 86, 86, 10);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(12, 74, 110, 0.78)';
+      ctx.font = '800 8.5px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('ELECTRICAL', 295, 476);
       ctx.restore();
     }
 

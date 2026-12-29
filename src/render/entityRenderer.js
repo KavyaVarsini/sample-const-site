@@ -13,7 +13,7 @@ export function drawBuildZones(ctx, state) {
 
   for (const zone of state.zones) {
     const meta = zone.meta;
-    const isMatch = carrying === zone.materialType && zone.wantsDropoff;
+    const isMatch = Boolean(carrying && zone.wantsSpecificDropoff(carrying));
     const isHoveredTarget = isAllocating && state.hoveredZoneId === zone.zoneId;
     const check = isAllocating ? state.validateWorkerAssignment?.(activeWorker, zone) : null;
     const assignedWorkers = state.getWorkersAssignedToZone ? state.getWorkersAssignedToZone(zone) : [];
@@ -346,13 +346,15 @@ function drawZoneBadge(ctx, zone, meta, isMatch, taskStatus) {
 
   if (zone.completed) return;
 
-  // Compact requirements line: material + optional specialist role + crew count
-  const reqParts = [`${meta.short} ${zone.delivered}/${zone.required}`];
+  // Compact multi-material requirements line + optional specialist role & crew count
+  const matBreakdown = zone.getMaterialBreakdown();
+  const reqParts = matBreakdown.map((m) => `${m.short} ${m.delivered}/${m.required}`);
   if (zone.requiredRoleMeta) reqParts.push(zone.requiredRoleMeta.shortLabel);
   if (zone.requiredWorkers > 1) reqParts.push(`${zone.requiredWorkers} CREW`);
-  ctx.font = '700 9.5px "Consolas", monospace';
+  ctx.font = '700 9px "Consolas", monospace';
   ctx.fillStyle = meta.accent;
-  ctx.fillText(reqParts.join(' • '), cx, by + 29);
+  const reqLine = reqParts.join(' • ');
+  ctx.fillText(reqLine, cx, by + 29, badgeW - 10);
 
   // Live execution status (BUILDING / NEED MSN / NEED CON / NEED 2 CREW)
   const statusText = taskStatus ? taskStatus.reason : 'READY';
@@ -426,6 +428,22 @@ export function drawPallets(ctx, state) {
     ctx.textAlign = 'center';
     ctx.fillText(String(pallet.quantity), 24, -20);
 
+    // Shortage warning badge pulsing on low/empty pallets
+    if (pallet.isEmpty() || pallet.isLow()) {
+      const warnPulse = 0.55 + 0.45 * Math.sin(state.worldTime * 7);
+      const isEmpty = pallet.isEmpty();
+      ctx.save();
+      ctx.globalAlpha = warnPulse;
+      ctx.fillStyle = isEmpty ? '#ef4444' : '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(-26, -24, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '900 11px "Segoe UI", sans-serif';
+      ctx.fillText('!', -26, -20);
+      ctx.restore();
+    }
+
     // Label below pallet
     ctx.fillStyle = 'rgba(30, 36, 44, 0.8)';
     ctx.font = '700 10px "Segoe UI", sans-serif';
@@ -463,7 +481,22 @@ export function drawMaterialIcon(ctx, type, x, y, w = 16, h = 12) {
     ctx.fillStyle = meta.accent;
     ctx.fillRect(x + 1, y + 2, w - 2, 2.5);
     ctx.fillRect(x + 1, y + h - 4.5, w - 2, 2.5);
+  } else if (type === 'electrical') {
+    // Insulated electrical supply box with bright lightning bolt
+    ctx.fillStyle = '#0c4a6e';
+    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.55, y + 1.5);
+    ctx.lineTo(x + w * 0.34, y + h * 0.54);
+    ctx.lineTo(x + w * 0.52, y + h * 0.54);
+    ctx.lineTo(x + w * 0.42, y + h - 1.5);
+    ctx.lineTo(x + w * 0.68, y + h * 0.45);
+    ctx.lineTo(x + w * 0.5, y + h * 0.45);
+    ctx.closePath();
+    ctx.fill();
   } else {
+    // Cement bags band
     ctx.fillStyle = meta.accent;
     ctx.fillRect(x + 3, y + 3, w - 6, 3);
   }
