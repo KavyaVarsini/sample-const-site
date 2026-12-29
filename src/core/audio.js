@@ -77,6 +77,15 @@ export class AudioManager {
     this._tone({ freq: 1040, duration: 0.11, type: 'sine', gain: 0.045, delay: 0.055 });
   }
 
+  playAssign() {
+    this._tone({ freq: 392, endFreq: 523.25, duration: 0.09, type: 'triangle', gain: 0.055 });
+    this._tone({ freq: 659.25, duration: 0.08, type: 'sine', gain: 0.04, delay: 0.05 });
+  }
+
+  playInvalid() {
+    this._tone({ freq: 210, endFreq: 145, duration: 0.12, type: 'sawtooth', gain: 0.032 });
+  }
+
   playSiteComplete() {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, idx) => {

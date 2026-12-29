@@ -27,6 +27,8 @@ function bootstrap() {
   events.on('sfx:hammer', () => audio.playHammer());
   events.on('sfx:zoneComplete', () => audio.playZoneComplete());
   events.on('sfx:cash', () => audio.playCash());
+  events.on('sfx:assign', () => audio.playAssign());
+  events.on('sfx:invalid', () => audio.playInvalid());
   events.on('sfx:siteComplete', () => audio.playSiteComplete());
 
   let speedMultiplier = 1;
@@ -96,6 +98,14 @@ function bootstrap() {
     },
     clearSelection() {
       state.clearSelection();
+    },
+    selectWorker(workerId) {
+      audio.unlock();
+      state.selectWorker(workerId);
+    },
+    unassignWorker(workerId) {
+      audio.unlock();
+      state.unassignWorker(workerId);
     },
     toggleSpeed() {
       speedMultiplier = speedMultiplier === 1 ? 2 : 1;

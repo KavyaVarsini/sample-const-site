@@ -36,6 +36,9 @@ export class BuildZone extends Entity {
     this.visual = visual;
     this.completed = false;
     this.flashTimer = 0;
+    this.errorFlashTimer = 0;
+    // Max simultaneous AI workers allocated to this zone (scales with footprint size).
+    this.maxWorkers = width * height >= 28000 ? 3 : 2;
     this.radius = Math.max(width, height) * 0.45 + 26;
   }
 
@@ -136,6 +139,9 @@ export class BuildZone extends Entity {
   update(dt) {
     if (this.flashTimer > 0) {
       this.flashTimer = Math.max(0, this.flashTimer - dt);
+    }
+    if (this.errorFlashTimer > 0) {
+      this.errorFlashTimer = Math.max(0, this.errorFlashTimer - dt);
     }
   }
 }

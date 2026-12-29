@@ -1,7 +1,7 @@
 /**
  * Unified keyboard and pointer input handler mapped to world coordinates.
- * Exposes separate click consumption so clicking a worker selects them cleanly
- * without unintentionally moving the player Foreman.
+ * Supports distinct click, drag-start, drag-move, drop, and right-click cancel
+ * events for intuitive mouse-based worker allocation alongside WASD movement.
  */
 export class InputController {
   constructor(canvas, getTransform) {
@@ -12,7 +12,17 @@ export class InputController {
     this.pauseQueued = false;
     this.clearSelectionQueued = false;
     this.cycleWorkerQueued = false;
+
+    // Pointer gesture queues
     this.clickQueued = null;
+    this.pointerDownQueued = null;
+    this.pointerUpQueued = null;
+    this.rightClickQueued = false;
+    this.isPointerDown = false;
+    this.pointerDownPos = null;
+    this.isDragging = false;
+    this.dragThreshold = 8;
+
     this.pointerTarget = null;
     this.pointerWorld = null;
     this._enabled = true;
@@ -21,13 +31,17 @@ export class InputController {
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onPointerDown = this._onPointerDown.bind(this);
     this._onPointerMove = this._onPointerMove.bind(this);
+    this._onPointerUp = this._onPointerUp.bind(this);
+    this._onContextMenu = this._onContextMenu.bind(this);
     this._onBlur = this._onBlur.bind(this);
 
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
     canvas.addEventListener('pointerdown', this._onPointerDown);
-    canvas.addEventListener('pointermove', this._onPointerMove);
+    window.addEventListener('pointermove', this._onPointerMove);
+    window.addEventListener('pointerup', this._onPointerUp);
+    canvas.addEventListener('contextmenu', this._onContextMenu);
   }
 
   destroy() {
@@ -35,7 +49,9 @@ export class InputController {
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('blur', this._onBlur);
     this.canvas.removeEventListener('pointerdown', this._onPointerDown);
-    this.canvas.removeEventListener('pointermove', this._onPointerMove);
+    window.removeEventListener('pointermove', this._onPointerMove);
+    window.removeEventListener('pointerup', this._onPointerUp);
+    this.canvas.removeEventListener('contextmenu', this._onContextMenu);
   }
 
   setEnabled(enabled) {
@@ -45,6 +61,18 @@ export class InputController {
       this.pointerTarget = null;
       this.interactQueued = false;
       this.clickQueued = null;
+      this.pointerDownQueued = null;
+      this.pointerUpQueued = null;
+      this.rightClickQueued = false;
+      this.isPointerDown = false;
+      this.isDragging = false;
+      this.pointerDownPos = null;
+    }
+  }
+
+  setCursor(cursorStyle) {
+    if (this.canvas.style.cursor !== cursorStyle) {
+      this.canvas.style.cursor = cursorStyle;
     }
   }
 
@@ -81,6 +109,24 @@ export class InputController {
     const pt = this.clickQueued;
     this.clickQueued = null;
     return pt;
+  }
+
+  consumePointerDown() {
+    const pt = this.pointerDownQueued;
+    this.pointerDownQueued = null;
+    return pt;
+  }
+
+  consumePointerUp() {
+    const evt = this.pointerUpQueued;
+    this.pointerUpQueued = null;
+    return evt;
+  }
+
+  consumeRightClick() {
+    if (!this.rightClickQueued) return false;
+    this.rightClickQueued = false;
+    return true;
   }
 
   consumeClearSelection() {
@@ -144,17 +190,60 @@ export class InputController {
   }
 
   _onPointerDown(event) {
-    if (!this._enabled || event.button !== 0) return;
+    if (!this._enabled) return;
+    if (event.button === 2) {
+      this.rightClickQueued = true;
+      return;
+    }
+    if (event.button !== 0) return;
+
     const worldPt = this._clientToWorld(event.clientX, event.clientY);
     this.pointerWorld = worldPt;
-    this.clickQueued = worldPt;
+    this.isPointerDown = true;
+    this.pointerDownPos = worldPt;
+    this.isDragging = false;
+    this.pointerDownQueued = worldPt;
   }
 
   _onPointerMove(event) {
-    this.pointerWorld = this._clientToWorld(event.clientX, event.clientY);
+    const worldPt = this._clientToWorld(event.clientX, event.clientY);
+    this.pointerWorld = worldPt;
+    if (this.isPointerDown && this.pointerDownPos) {
+      const dist = Math.hypot(
+        worldPt.x - this.pointerDownPos.x,
+        worldPt.y - this.pointerDownPos.y
+      );
+      if (dist >= this.dragThreshold) {
+        this.isDragging = true;
+      }
+    }
+  }
+
+  _onPointerUp(event) {
+    if (event.button !== 0 || !this.isPointerDown) return;
+    const worldPt = this._clientToWorld(event.clientX, event.clientY);
+    const wasDrag = this.isDragging;
+    this.isPointerDown = false;
+    this.isDragging = false;
+    this.pointerDownPos = null;
+    this.pointerWorld = worldPt;
+
+    if (!this._enabled) return;
+    this.pointerUpQueued = { point: worldPt, wasDrag };
+    if (!wasDrag) {
+      this.clickQueued = worldPt;
+    }
+  }
+
+  _onContextMenu(event) {
+    if (!this._enabled) return;
+    event.preventDefault();
   }
 
   _onBlur() {
     this.keys.clear();
+    this.isPointerDown = false;
+    this.isDragging = false;
+    this.pointerDownPos = null;
   }
 }

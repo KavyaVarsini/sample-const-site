@@ -39,6 +39,10 @@ export class GameState {
     this.floatingTexts = [];
     this.craneAngle = -0.35;
     this.selectedWorkerId = null;
+    this.dragWorkerId = null;
+    this.dragPoint = null;
+    this.hoveredZoneId = null;
+    this.hoverValidation = null;
 
     this.player = new Worker({
       name: 'Foreman',
@@ -100,10 +104,135 @@ export class GameState {
   }
 
   clearSelection() {
+    this.dragWorkerId = null;
+    this.dragPoint = null;
+    this.hoveredZoneId = null;
+    this.hoverValidation = null;
     if (this.selectedWorkerId === null) return;
     this.selectedWorkerId = null;
     for (const w of this.allCrew) w.selected = false;
     this.events.emit('state:changed', this.getSnapshot());
+  }
+
+  getDraggingWorker() {
+    if (this.dragWorkerId === null) return null;
+    return this.workers.find((w) => w.id === this.dragWorkerId) || null;
+  }
+
+  getWorkersAssignedToZone(zone) {
+    if (!zone) return [];
+    return this.workers.filter(
+      (w) =>
+        (w.targetZone && w.targetZone.zoneId === zone.zoneId) ||
+        w.priorityZoneId === zone.zoneId
+    );
+  }
+
+  /**
+   * Validates assigning or reassigning a worker to a construction zone.
+   */
+  validateWorkerAssignment(worker, zone) {
+    if (!worker || !zone) {
+      return { valid: false, code: 'invalid', label: 'INVALID TARGET', color: '#ef4444' };
+    }
+    if (worker.isPlayer) {
+      return { valid: false, code: 'player', label: 'PLAYER CONTROLLED', color: '#60a5fa' };
+    }
+    if (zone.completed) {
+      return { valid: false, code: 'completed', label: 'COMPLETE ✓', color: '#64748b' };
+    }
+
+    const currentZone = worker.targetZone;
+    const isAlreadyHere =
+      (currentZone && currentZone.zoneId === zone.zoneId) ||
+      worker.priorityZoneId === zone.zoneId;
+    if (isAlreadyHere) {
+      return { valid: false, code: 'alreadyAssigned', label: 'ALREADY ASSIGNED', color: '#94a3b8' };
+    }
+
+    const assignedCrew = this.getWorkersAssignedToZone(zone).filter((w) => w.id !== worker.id);
+    if (assignedCrew.length >= zone.maxWorkers) {
+      return {
+        valid: false,
+        code: 'zoneFull',
+        label: `FULL (${assignedCrew.length}/${zone.maxWorkers})`,
+        color: '#ef4444',
+      };
+    }
+
+    const hasMatAvailable =
+      zone.isReadyToBuild ||
+      worker.carrying === zone.materialType ||
+      this.pallets.some((p) => p.type === zone.materialType && p.canReserve());
+    if (!hasMatAvailable && zone.wantsDropoff) {
+      const matLabel = MATERIALS[zone.materialType]?.short || zone.materialType.toUpperCase();
+      return {
+        valid: false,
+        code: 'noMaterial',
+        label: `OUT OF ${matLabel}`,
+        color: '#f97316',
+      };
+    }
+
+    const hasSpecialty = worker.hasSpecialtyFor(zone.materialType);
+    const isReassign = Boolean(currentZone && !currentZone.completed);
+    const actionWord = isReassign ? 'REASSIGN' : 'ASSIGN';
+    const bonusText = hasSpecialty ? ' ★ +35%' : '';
+    return {
+      valid: true,
+      code: isReassign ? 'reassign' : 'assign',
+      label: `${actionWord}${bonusText}`,
+      color: hasSpecialty ? '#fbbf24' : '#22c55e',
+      isReassign,
+      hasSpecialty,
+    };
+  }
+
+  assignWorkerToZone(worker, zone) {
+    const check = this.validateWorkerAssignment(worker, zone);
+    if (!check.valid) {
+      if (zone) zone.errorFlashTimer = 0.35;
+      this._spawnFloatingText(
+        zone ? zone.x : worker.x,
+        zone ? zone.rectY + 14 : worker.y - 26,
+        check.label,
+        check.color
+      );
+      this.events.emit('sfx:invalid');
+      this.events.emit('hud:toast', `${worker.name}: ${check.label}`);
+      return false;
+    }
+
+    const assigned = worker.assignDirectZone(zone, this.pallets);
+    if (!assigned) {
+      zone.errorFlashTimer = 0.35;
+      this.events.emit('sfx:invalid');
+      this.events.emit('hud:toast', `${worker.name} could not start ${zone.name} right now`);
+      return false;
+    }
+
+    zone.flashTimer = 0.35;
+    const tag = check.hasSpecialty ? `★ ${worker.name}` : `→ ${worker.name}`;
+    this._spawnFloatingText(zone.x, zone.rectY + 12, tag, check.color);
+    this._spawnDustBurst(worker.x, worker.y, 7, worker.accentColor);
+    this.events.emit('sfx:assign');
+    const verb = check.isReassign ? 'reassigned to' : 'assigned to';
+    this.events.emit('hud:toast', `${worker.name} ${verb} ${zone.name}${check.hasSpecialty ? ' (+35% specialty!)' : ''}`);
+    this.events.emit('state:changed', this.getSnapshot());
+    return true;
+  }
+
+  unassignWorker(workerId) {
+    const worker = this.workers.find((w) => w.id === workerId);
+    if (!worker) return false;
+    const cleared = worker.clearManualAssignment();
+    if (cleared) {
+      this._spawnFloatingText(worker.x, worker.y - 24, 'AUTO MODE', '#38bdf8');
+      this.events.emit('sfx:pickup');
+      this.events.emit('hud:toast', `${worker.name} returned to auto task allocation`);
+      this.events.emit('state:changed', this.getSnapshot());
+    }
+    return cleared;
   }
 
   cycleSelection() {
@@ -120,16 +249,71 @@ export class GameState {
     return ordered.find((w) => w.containsPoint(worldPt.x, worldPt.y, 10)) || null;
   }
 
-  updateHover(worldPt) {
+  findZoneAt(worldPt, padding = 6) {
+    if (!worldPt) return null;
+    return this.zones.find((z) => z.containsPoint(worldPt.x, worldPt.y, padding)) || null;
+  }
+
+  updateHover(worldPt, input = null) {
     if (!worldPt || this.mode !== 'playing') {
       for (const w of this.allCrew) w.hovered = false;
+      this.hoveredZoneId = null;
+      this.hoverValidation = null;
+      if (input) input.setCursor('default');
       return false;
     }
-    const target = this.findWorkerAt(worldPt);
+
+    const activeWorker = this.getDraggingWorker() || this.getSelectedWorker();
+    const hoveredWorker = this.findWorkerAt(worldPt);
+    const hoveredZone = this.findZoneAt(worldPt, 6);
+
     for (const w of this.allCrew) {
-      w.hovered = Boolean(target && w.id === target.id);
+      w.hovered = Boolean(hoveredWorker && w.id === hoveredWorker.id);
     }
-    return Boolean(target);
+
+    if (activeWorker && !activeWorker.isPlayer && hoveredZone) {
+      this.hoveredZoneId = hoveredZone.zoneId;
+      this.hoverValidation = this.validateWorkerAssignment(activeWorker, hoveredZone);
+    } else {
+      this.hoveredZoneId = null;
+      this.hoverValidation = null;
+    }
+
+    if (input) {
+      if (this.dragWorkerId !== null) {
+        input.setCursor(this.hoverValidation ? (this.hoverValidation.valid ? 'copy' : 'not-allowed') : 'grabbing');
+      } else if (hoveredWorker && !hoveredWorker.isPlayer) {
+        input.setCursor('grab');
+      } else if (this.hoverValidation) {
+        input.setCursor(this.hoverValidation.valid ? 'pointer' : 'not-allowed');
+      } else {
+        input.setCursor('pointer');
+      }
+    }
+    return Boolean(hoveredWorker);
+  }
+
+  handlePointerDown(worldPt) {
+    if (!worldPt || this.mode !== 'playing') return;
+    const worker = this.findWorkerAt(worldPt);
+    if (worker && !worker.isPlayer) {
+      this.dragWorkerId = worker.id;
+      this.dragPoint = worldPt;
+      this.selectWorker(worker.id);
+    }
+  }
+
+  handlePointerUp(evt) {
+    if (!evt) return;
+    const dragWorker = this.getDraggingWorker();
+    if (dragWorker) {
+      const targetZone = this.findZoneAt(evt.point, 8);
+      if (evt.wasDrag && targetZone) {
+        this.assignWorkerToZone(dragWorker, targetZone);
+      }
+      this.dragWorkerId = null;
+      this.dragPoint = null;
+    }
   }
 
   handleCanvasClick(worldPt, input) {
@@ -143,20 +327,13 @@ export class GameState {
       return;
     }
 
-    // 2. If an AI worker is selected and the player clicks an incomplete build zone, dispatch them!
+    // 2. If an AI worker is selected and the player clicks any blueprint zone, validate & assign!
     const selected = this.getSelectedWorker();
     if (selected && !selected.isPlayer) {
-      const clickedZone = this.zones.find((z) => !z.completed && z.containsPoint(worldPt.x, worldPt.y, 6));
+      const clickedZone = this.findZoneAt(worldPt, 6);
       if (clickedZone) {
-        const assigned = selected.assignDirectZone(clickedZone, this.pallets);
-        if (assigned) {
-          this._spawnFloatingText(clickedZone.x, clickedZone.rectY + 12, `→ ${selected.name}`, selected.accentColor);
-          this._spawnDustBurst(selected.x, selected.y, 6, selected.accentColor);
-          this.events.emit('sfx:drop');
-          this.events.emit('hud:toast', `${selected.name} dispatched to ${clickedZone.name}`);
-          this.events.emit('state:changed', this.getSnapshot());
-          return;
-        }
+        this.assignWorkerToZone(selected, clickedZone);
+        return;
       }
     }
 
@@ -216,6 +393,20 @@ export class GameState {
       canHire: this.cash >= this.hireCost && this.workers.length < 8,
       canOrder: this.cash >= GAME.deliveryCost,
       selectedWorker: selected ? selected.getInfoSnapshot() : null,
+      crewSummary: this.workers.map((w) => {
+        const status = w.getStatusInfo();
+        return {
+          id: w.id,
+          name: w.name,
+          shortLabel: w.roleMeta.shortLabel,
+          hatColor: w.hatColor,
+          accentColor: w.accentColor,
+          statusColor: status.color,
+          statusLabel: status.label,
+          selected: w.selected,
+          pinned: Boolean(w.priorityZoneId),
+        };
+      }),
     };
   }
 
@@ -309,18 +500,36 @@ export class GameState {
     }
 
     this.elapsed += simDt;
-    this.updateHover(input.pointerWorld);
+    if (this.dragWorkerId !== null && input.isDragging && input.pointerWorld) {
+      this.dragPoint = input.pointerWorld;
+    } else if (!input.isPointerDown) {
+      this.dragWorkerId = null;
+      this.dragPoint = null;
+    }
 
-    if (input.consumeClearSelection()) {
+    if (input.consumeRightClick() || input.consumeClearSelection()) {
       this.clearSelection();
     }
     if (input.consumeCycleWorker()) {
       this.cycleSelection();
     }
+
+    const downPt = input.consumePointerDown();
+    if (downPt) {
+      this.handlePointerDown(downPt);
+    }
+
+    const upEvt = input.consumePointerUp();
+    if (upEvt) {
+      this.handlePointerUp(upEvt);
+    }
+
     const clickedPt = input.consumeClick();
     if (clickedPt) {
       this.handleCanvasClick(clickedPt, input);
     }
+
+    this.updateHover(input.pointerWorld, input);
 
     this.restockTimer -= simDt;
     if (this.restockTimer <= 0) {

@@ -436,12 +436,72 @@
   border: 1px dashed #38bdf8;
 }
 
+/* Crew Quick-Select Strip */
+.crew-strip {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 310px;
+  pointer-events: auto;
+  z-index: 4;
+}
+
+.crew-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-bg);
+  color: var(--text-main);
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: blur(8px);
+  transition: transform 110ms ease, border-color 110ms ease, background 110ms ease;
+}
+
+.crew-chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+.crew-chip.is-selected {
+  border-color: var(--accent-amber-strong);
+  background: rgba(34, 43, 56, 0.96);
+}
+
+.crew-chip-hat {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  flex-shrink: 0;
+}
+
+.crew-chip-status {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.crew-chip-role {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
 /* Selected Worker Inspector */
 .worker-inspector {
   position: absolute;
   left: 16px;
-  bottom: 84px;
-  width: 282px;
+  bottom: 62px;
+  width: 292px;
   padding: 11px 13px;
   z-index: 5;
   animation: wi-pop 150ms ease-out;
@@ -521,13 +581,42 @@
   color: #fff;
 }
 
-.wi-task {
+.wi-task-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 8px 0 9px;
+}
+
+.wi-task {
+  flex: 1;
+  margin: 0;
   padding: 6px 8px;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.06);
   font-size: 11px;
   color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wi-auto-btn {
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.16);
+  color: #bae6fd;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.wi-auto-btn:hover {
+  background: rgba(56, 189, 248, 0.3);
+  color: #fff;
 }
 
 .wi-stats {
@@ -622,7 +711,10 @@
   }
   .worker-inspector {
     left: 10px;
-    bottom: 72px;
+    bottom: 66px;
     width: min(260px, calc(100vw - 20px));
+  }
+  .crew-strip {
+    display: none;
   }
 }

@@ -8,10 +8,15 @@ import { roundRect } from './siteRenderer.js';
 export function drawBuildZones(ctx, state) {
   const carrying = state.player.carrying;
   const pulse = 0.5 + 0.5 * Math.sin(state.worldTime * 6);
+  const activeWorker = state.getDraggingWorker?.() || state.getSelectedWorker?.();
+  const isAllocating = Boolean(activeWorker && !activeWorker.isPlayer);
 
   for (const zone of state.zones) {
     const meta = zone.meta;
     const isMatch = carrying === zone.materialType && zone.wantsDropoff;
+    const isHoveredTarget = isAllocating && state.hoveredZoneId === zone.zoneId;
+    const check = isAllocating ? state.validateWorkerAssignment?.(activeWorker, zone) : null;
+    const assignedWorkers = state.getWorkersAssignedToZone ? state.getWorkersAssignedToZone(zone) : [];
 
     ctx.save();
     // Base blueprint pad
@@ -20,7 +25,11 @@ export function drawBuildZones(ctx, state) {
     } else {
       ctx.fillStyle = isMatch
         ? `rgba(56, 189, 248, ${0.24 + pulse * 0.16})`
-        : PALETTE.blueprintBg;
+        : isHoveredTarget && check
+          ? check.valid
+            ? `rgba(34, 197, 94, ${0.18 + pulse * 0.14})`
+            : 'rgba(239, 68, 68, 0.22)'
+          : PALETTE.blueprintBg;
       roundRect(ctx, zone.rectX, zone.rectY, zone.width, zone.height, 8);
       ctx.fill();
 
@@ -33,13 +42,28 @@ export function drawBuildZones(ctx, state) {
         ctx.restore();
       }
 
-      // Dashed architectural outline
-      ctx.strokeStyle = isMatch
+      // Dashed architectural outline (reacts live to allocation validation)
+      let outlineColor = isMatch
         ? '#38bdf8'
         : zone.isReadyToBuild
           ? '#fbbf24'
           : PALETTE.blueprintLine;
-      ctx.lineWidth = isMatch ? 3.5 : 2.2;
+      let outlineWidth = isMatch ? 3.5 : 2.2;
+
+      if (isAllocating && check) {
+        if (isHoveredTarget) {
+          outlineColor = check.color;
+          outlineWidth = 4;
+        } else if (check.valid) {
+          outlineColor = check.hasSpecialty ? '#fbbf24' : '#4ade80';
+          outlineWidth = check.hasSpecialty ? 3 : 2.4;
+        } else if (check.code === 'zoneFull' || check.code === 'noMaterial') {
+          outlineColor = 'rgba(248, 113, 113, 0.72)';
+        }
+      }
+
+      ctx.strokeStyle = outlineColor;
+      ctx.lineWidth = outlineWidth;
       ctx.setLineDash([10, 6]);
       roundRect(ctx, zone.rectX, zone.rectY, zone.width, zone.height, 8);
       ctx.stroke();
@@ -56,9 +80,49 @@ export function drawBuildZones(ctx, state) {
       ctx.fill();
     }
 
+    // Red flash highlight on invalid assignment attempt
+    if (zone.errorFlashTimer > 0) {
+      ctx.fillStyle = `rgba(239, 68, 68, ${zone.errorFlashTimer * 0.6})`;
+      roundRect(ctx, zone.rectX, zone.rectY, zone.width, zone.height, 8);
+      ctx.fill();
+    }
+
     // Zone HUD badge centered on footprint
     drawZoneBadge(ctx, zone, meta, isMatch);
+
+    // Assigned worker slot dots on bottom-right corner of incomplete zones
+    if (!zone.completed && zone.maxWorkers > 0) {
+      drawZoneSlots(ctx, zone, assignedWorkers);
+    }
     ctx.restore();
+  }
+}
+
+function drawZoneSlots(ctx, zone, assignedWorkers) {
+  const count = assignedWorkers.length;
+  const max = zone.maxWorkers;
+  const pillW = max * 13 + 12;
+  const pillH = 16;
+  const px = zone.rectX + zone.width - pillW - 6;
+  const py = zone.rectY + zone.height - pillH - 6;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  roundRect(ctx, px, py, pillW, pillH, 8);
+  ctx.fill();
+
+  for (let i = 0; i < max; i += 1) {
+    const dx = px + 11 + i * 13;
+    const dy = py + pillH * 0.5;
+    const worker = assignedWorkers[i];
+    ctx.fillStyle = worker ? worker.hatColor : 'rgba(255, 255, 255, 0.2)';
+    ctx.beginPath();
+    ctx.arc(dx, dy, 4, 0, Math.PI * 2);
+    ctx.fill();
+    if (worker && count >= max) {
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
   }
 }
 
@@ -411,34 +475,106 @@ export function drawPointerMarker(ctx, input, state) {
 }
 
 export function drawWorkers(ctx, state) {
-  // Draw soft target tether line beneath the selected AI worker so their assignment is immediately clear
   const selected = state.getSelectedWorker?.();
-  if (selected && !selected.isPlayer) {
-    const target = selected.state === 'toPallet' ? selected.targetPallet : selected.targetZone;
-    if (target) {
-      ctx.save();
-      ctx.strokeStyle = selected.accentColor || '#38bdf8';
-      ctx.lineWidth = 2.4;
-      ctx.globalAlpha = 0.72;
-      ctx.setLineDash([7, 6]);
-      ctx.lineDashOffset = -state.worldTime * 28;
-      ctx.beginPath();
-      ctx.moveTo(selected.x, selected.y);
-      ctx.lineTo(target.x, target.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = selected.accentColor || '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(target.x, target.y, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+  const dragging = state.getDraggingWorker?.();
+  const t = state.worldTime;
+
+  // 1. Subtle ambient curved task connections for all assigned AI workers
+  for (const w of state.workers) {
+    const isSel = selected && selected.id === w.id;
+    const isDrag = dragging && dragging.id === w.id;
+    const target = w.state === 'toPallet' ? w.targetPallet : w.targetZone;
+    if (!target || isDrag) continue;
+    drawTaskArc(ctx, w.x, w.y, target.x, target.y, {
+      color: w.accentColor || '#38bdf8',
+      alpha: isSel ? 0.85 : 0.26,
+      width: isSel ? 2.8 : 1.5,
+      dashOffset: isSel ? -t * 32 : -t * 14,
+      showArrow: isSel,
+      pinned: Boolean(w.priorityZoneId),
+    });
   }
 
+  // 2. Depth-sorted crew sprites
   const all = [...state.workers, state.player].sort((a, b) => a.y - b.y);
   for (const w of all) {
-    drawWorker(ctx, w, state.worldTime);
+    drawWorker(ctx, w, t);
   }
+
+  // 3. Live drag-to-assign curved tether & cursor validation badge
+  if (dragging && state.dragPoint) {
+    const val = state.hoverValidation;
+    const arcColor = val ? val.color : dragging.accentColor;
+    drawTaskArc(ctx, dragging.x, dragging.y, state.dragPoint.x, state.dragPoint.y, {
+      color: arcColor,
+      alpha: 0.95,
+      width: 3.4,
+      dashOffset: -t * 44,
+      showArrow: true,
+      pinned: true,
+    });
+    if (val) {
+      drawValidationTag(ctx, state.dragPoint.x, state.dragPoint.y - 20, val.label, val.color);
+    } else {
+      drawValidationTag(ctx, state.dragPoint.x, state.dragPoint.y - 20, `DROP ${dragging.name.toUpperCase()} ON ZONE`, dragging.accentColor);
+    }
+  } else if (selected && !selected.isPlayer && state.hoveredZoneId && state.hoverValidation) {
+    const zone = state.zones.find((z) => z.zoneId === state.hoveredZoneId);
+    if (zone) {
+      drawValidationTag(ctx, zone.x, zone.rectY - 10, state.hoverValidation.label, state.hoverValidation.color);
+    }
+  }
+}
+
+function drawTaskArc(ctx, x1, y1, x2, y2, opts) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 18) return;
+
+  const mx = (x1 + x2) * 0.5;
+  const my = (y1 + y2) * 0.5 - Math.min(48, dist * 0.16);
+
+  ctx.save();
+  ctx.globalAlpha = opts.alpha;
+  ctx.strokeStyle = opts.color;
+  ctx.lineWidth = opts.width;
+  ctx.setLineDash(opts.pinned ? [8, 5] : [5, 7]);
+  ctx.lineDashOffset = opts.dashOffset;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.quadraticCurveTo(mx, my, x2, y2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (opts.showArrow) {
+    const ang = Math.atan2(y2 - my, x2 - mx);
+    ctx.fillStyle = opts.color;
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - Math.cos(ang - 0.48) * 11, y2 - Math.sin(ang - 0.48) * 11);
+    ctx.lineTo(x2 - Math.cos(ang + 0.48) * 11, y2 - Math.sin(ang + 0.48) * 11);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawValidationTag(ctx, x, y, text, color) {
+  ctx.save();
+  ctx.font = '800 10px "Consolas", monospace';
+  const w = ctx.measureText(text).width + 16;
+  const h = 20;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+  roundRect(ctx, x - w * 0.5, y - h * 0.5, w, h, 999);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, x, y + 3.5);
+  ctx.restore();
 }
 
 function drawWorker(ctx, worker, worldTime) {

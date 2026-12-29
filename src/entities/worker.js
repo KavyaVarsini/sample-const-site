@@ -198,11 +198,25 @@ export class Worker extends Entity {
       statusLabel: status.label,
       statusColor: status.color,
       taskText: status.taskText,
+      isPinned: Boolean(this.priorityZoneId),
+      priorityZoneId: this.priorityZoneId,
       specialtyLabel: this.roleMeta.specialtyLabel,
       speedLabel: `${Math.round(this.moveSpeed)} u/s`,
       tasksCompleted: this.tasksCompleted,
       deliveriesCompleted: this.deliveriesCompleted,
     };
+  }
+
+  /**
+   * Releases a player-pinned zone assignment so this worker resumes smart auto-tasks.
+   */
+  clearManualAssignment() {
+    if (!this.priorityZoneId) return false;
+    this.priorityZoneId = null;
+    this.releaseReservations();
+    this.state = 'idle';
+    this.idleTimer = 0.08;
+    return true;
   }
 
   releaseReservations() {

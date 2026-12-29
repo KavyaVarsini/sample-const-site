@@ -41,12 +41,14 @@ export class HUDController {
       carryPill: document.getElementById('hud-carry-pill'),
       carryDot: document.getElementById('carry-dot'),
       carryLabel: document.getElementById('carry-label'),
+      crewStrip: document.getElementById('crew-strip'),
       workerInspector: document.getElementById('worker-inspector'),
       wiHat: document.getElementById('wi-hat'),
       wiName: document.getElementById('wi-name'),
       wiRole: document.getElementById('wi-role'),
       wiStatus: document.getElementById('wi-status-badge'),
       wiTask: document.getElementById('wi-task'),
+      wiAutoBtn: document.getElementById('wi-auto-btn'),
       wiSpecialty: document.getElementById('wi-specialty'),
       wiSpeed: document.getElementById('wi-speed'),
       wiHauled: document.getElementById('wi-hauled'),
@@ -83,6 +85,12 @@ export class HUDController {
     this.el.resetBtn.addEventListener('click', () => this.actions.restart());
     this.el.pauseBtn.addEventListener('click', () => this.actions.togglePause());
     this.el.wiClose.addEventListener('click', () => this.actions.clearSelection());
+    this.el.wiAutoBtn.addEventListener('click', () => {
+      if (this._selectedWorkerId !== null) {
+        this.actions.unassignWorker(this._selectedWorkerId);
+      }
+    });
+    this._selectedWorkerId = null;
     this.el.speedBtn.addEventListener('click', () => {
       const next = this.actions.toggleSpeed();
       this.el.speedBtn.textContent = `${next}x`;
@@ -130,23 +138,29 @@ export class HUDController {
     this.el.deliveryCost.textContent = `$${snap.deliveryCost}`;
     this.el.deliveryBtn.disabled = snap.mode !== 'playing' || !snap.canOrder;
 
+    // Compact quick-select crew strip
+    this._renderCrewStrip(snap);
+
     // Selected worker inspector card
     if (snap.selectedWorker && snap.mode === 'playing') {
       const w = snap.selectedWorker;
+      this._selectedWorkerId = w.id;
       this.el.workerInspector.classList.remove('hidden');
       this.el.wiHat.style.background = w.hatColor;
       this.el.wiName.textContent = w.name;
-      this.el.wiRole.textContent = w.roleLabel;
+      this.el.wiRole.textContent = w.isPinned ? `${w.roleLabel} • PINNED` : w.roleLabel;
       this.el.wiStatus.textContent = w.statusLabel;
       this.el.wiStatus.style.background = w.statusColor;
       this.el.wiTask.textContent = w.taskText;
+      this.el.wiAutoBtn.classList.toggle('hidden', w.isPlayer || !w.isPinned);
       this.el.wiSpecialty.textContent = w.specialtyLabel;
       this.el.wiSpeed.textContent = w.speedLabel;
       this.el.wiHauled.textContent = String(w.deliveriesCompleted);
       this.el.wiHint.innerHTML = w.isPlayer
         ? 'Use <kbd>WASD</kbd>/<kbd>Arrows</kbd> or click ground • <kbd>Tab</kbd> cycle'
-        : 'Click any blueprint zone to dispatch • <kbd>Tab</kbd> cycle';
+        : 'Drag onto zone or click zone to assign • <kbd>Right-Click</kbd> clear';
     } else {
+      this._selectedWorkerId = null;
       this.el.workerInspector.classList.add('hidden');
     }
 
@@ -173,6 +187,43 @@ export class HUDController {
       this.el.completeTime.textContent = formatClock(snap.elapsed);
       this.el.completeCash.textContent = `$${snap.cash}`;
       this.el.completeCrew.textContent = String(snap.crewCount);
+    }
+  }
+
+  _renderCrewStrip(snap) {
+    const strip = this.el.crewStrip;
+    if (!strip) return;
+    if (snap.mode !== 'playing' || !Array.isArray(snap.crewSummary)) {
+      this._lastCrewSig = '';
+      strip.innerHTML = '';
+      return;
+    }
+
+    const sig = snap.crewSummary
+      .map((c) => `${c.id}:${c.name}:${c.statusColor}:${c.selected ? 1 : 0}:${c.pinned ? 1 : 0}`)
+      .join('|');
+    if (this._lastCrewSig === sig) return;
+    this._lastCrewSig = sig;
+
+    strip.innerHTML = '';
+    for (const c of snap.crewSummary) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `crew-chip${c.selected ? ' is-selected' : ''}`;
+      btn.title = `${c.name} (${c.shortLabel}) — ${c.statusLabel}${c.pinned ? ' • Pinned' : ''}`;
+      btn.innerHTML =
+        `<span class="crew-chip-hat" style="background:${c.hatColor}"></span>` +
+        `<span>${c.name}</span>` +
+        `<span class="crew-chip-role">${c.shortLabel}</span>` +
+        `<span class="crew-chip-status" style="background:${c.statusColor}"></span>`;
+      btn.addEventListener('click', () => {
+        if (c.selected) {
+          this.actions.clearSelection();
+        } else {
+          this.actions.selectWorker(c.id);
+        }
+      });
+      strip.appendChild(btn);
     }
   }
 
