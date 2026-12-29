@@ -51,6 +51,7 @@ export class HUDController {
       hireCost: document.getElementById('hire-cost'),
       deliveryBtn: document.getElementById('btn-delivery'),
       deliveryCost: document.getElementById('delivery-cost'),
+      emergencyBtn: document.getElementById('btn-emergency'),
       resetBtn: document.getElementById('btn-reset'),
       speedBtn: document.getElementById('btn-speed'),
       audioBtn: document.getElementById('btn-audio'),
@@ -125,6 +126,9 @@ export class HUDController {
 
     this.el.hireBtn.addEventListener('click', () => this.actions.hireWorker());
     this.el.deliveryBtn.addEventListener('click', () => this.actions.orderSupply());
+    if (this.el.emergencyBtn) {
+      this.el.emergencyBtn.addEventListener('click', () => this.actions.orderEmergency());
+    }
     this.el.resetBtn.addEventListener('click', () => this.actions.restart());
     this.el.pauseBtn.addEventListener('click', () => this.actions.togglePause());
     for (const [type, btn] of Object.entries(this.el.matBtns)) {
@@ -416,10 +420,17 @@ export class HUDController {
         `</div>` +
         `<div class="tt-bar"><div class="tt-bar-fill" style="width:${pct}%;background:${t.completed ? '#22c55e' : t.statusColor}"></div></div>`;
 
-      btn.addEventListener('click', () => {
-        if (!t.completed) {
+      btn.addEventListener('click', (e) => {
+        if (t.completed) return;
+        if (e.shiftKey) {
+          this.actions.togglePriority(t.id);
+        } else {
           this.actions.assignSelectedToZone(t.id);
         }
+      });
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (!t.completed) this.actions.togglePriority(t.id);
       });
       list.appendChild(btn);
     }

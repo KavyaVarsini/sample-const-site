@@ -37,6 +37,7 @@ export class Worker extends Entity {
     this.selected = false;
     this.hovered = false;
     this.nearBlocker = false;
+    this.fatigue = 0; // 0..100 (builds while working/carrying, recovers while idle)
     this.stuckTimer = 0;
     this.rerouteTimer = 0;
     this.rerouteSide = this.id % 2 === 0 ? 1 : -1;
@@ -61,18 +62,24 @@ export class Worker extends Entity {
     return this.roleMeta.label;
   }
 
+  get isTired() {
+    return !this.isPlayer && this.fatigue >= 75;
+  }
+
   get moveSpeed() {
     const base = this.isPlayer ? GAME.playerSpeed : GAME.workerSpeed * this.roleMeta.speedMult;
-    const mult = this.carrying
+    const carryMult = this.carrying
       ? this.isPlayer
         ? GAME.playerCarrySpeedMult
         : GAME.workerCarrySpeedMult
       : 1;
-    return base * mult;
+    const fatigueMult = this.isTired ? 0.78 : 1;
+    return base * carryMult * fatigueMult;
   }
 
   get buildPower() {
-    return this.getEffectiveBuildPower(this.workingZone?.materialType || null);
+    const fatigueMult = this.isTired ? 0.78 : 1;
+    return this.getEffectiveBuildPower(this.workingZone?.materialType || null) * fatigueMult;
   }
 
   getEffectiveBuildPower(materialType) {
@@ -208,6 +215,8 @@ export class Worker extends Entity {
       priorityZoneId: this.priorityZoneId,
       specialtyLabel: this.roleMeta.specialtyLabel,
       speedLabel: `${Math.round(this.moveSpeed)} u/s`,
+      fatigue: Math.round(this.fatigue),
+      isTired: this.isTired,
       tasksCompleted: this.tasksCompleted,
       deliveriesCompleted: this.deliveriesCompleted,
     };
@@ -290,11 +299,12 @@ export class Worker extends Entity {
   selectNextTask(zones, pallets) {
     const scoreZone = (zone) => {
       const priorityBonus = zone.zoneId === this.priorityZoneId ? -1000 : 0;
+      const taskPriBonus = zone.priority === 'high' ? -420 : 0;
       const roleReqBonus =
         zone.requiredRole && zone.requiredRole === this.role ? -520 : 0;
       const specialtyBonus = this.hasSpecialtyFor(zone.materialType) ? -280 : 0;
       const phaseScore = zone.phase * 140;
-      return priorityBonus + roleReqBonus + specialtyBonus + phaseScore + zone.distanceTo(this) * 0.25;
+      return priorityBonus + taskPriBonus + roleReqBonus + specialtyBonus + phaseScore + zone.distanceTo(this) * 0.25;
     };
 
     // 1. Prefer unlocked ready-to-build zones that this worker is eligible to execute!
@@ -424,6 +434,17 @@ export class Worker extends Entity {
   updateAnimation(dt) {
     if (this.hammerSoundCooldown > 0) {
       this.hammerSoundCooldown -= dt;
+    }
+    if (!this.isPlayer) {
+      if (this.isHammering) {
+        this.fatigue = Math.min(100, this.fatigue + dt * 5.2);
+      } else if (this.carrying) {
+        this.fatigue = Math.min(100, this.fatigue + dt * 2.4);
+      } else if (!this.isMoving) {
+        this.fatigue = Math.max(0, this.fatigue - dt * 14);
+      } else {
+        this.fatigue = Math.max(0, this.fatigue - dt * 1.5);
+      }
     }
     if (this.isHammering) {
       this.hammerTimer += dt * (this.role === 'electrician' ? 14 : 11);

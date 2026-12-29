@@ -64,6 +64,7 @@ export class BuildZone extends Entity {
     this.progress = 0; // 0..1
     this.visual = visual;
     this.completed = false;
+    this.priority = 'normal'; // 'normal' | 'high'
     this.flashTimer = 0;
     this.errorFlashTimer = 0;
     this.blockNoticeCooldown = 0;
@@ -321,6 +322,7 @@ export class BuildZone extends Entity {
       maxWorkers: this.maxWorkers,
       progress: this.progress,
       completed: this.completed,
+      priority: this.priority,
       isLocked: this.isLocked,
       lockedByNames: this.lockedByNames,
       statusState: status.state,

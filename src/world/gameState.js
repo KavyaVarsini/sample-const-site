@@ -838,6 +838,53 @@ export class GameState {
     return true;
   }
 
+  /**
+   * Emergency express supply drop: prioritizes the most critically needed material
+   * (+4) and tops up any other low pallets (+2).
+   */
+  orderEmergencySupply() {
+    if (this.mode !== 'playing') return false;
+    const cost = 65;
+    if (this.cash < cost) {
+      this.events.emit('hud:toast', `Need $${cost} for an emergency drop`);
+      this.events.emit('sfx:invalid');
+      return false;
+    }
+    const needList = this.getMaterialAlerts().sort((a, b) => a.stock - b.stock);
+    const targetPallet = needList.length > 0
+      ? this.pallets.find((p) => p.type === needList[0].id && p.quantity < p.maxQuantity)
+      : this.pallets.find((p) => p.quantity < p.maxQuantity);
+    if (!targetPallet) {
+      this.events.emit('hud:toast', 'All storage pallets are already full');
+      this.events.emit('sfx:invalid');
+      return false;
+    }
+    this.cash -= cost;
+    let totalAdded = targetPallet.restock(4);
+    for (const p of this.pallets) {
+      if (p.id !== targetPallet.id && p.isLow()) {
+        totalAdded += p.restock(2);
+      }
+    }
+    this.truckActive = true;
+    this.truckTimer = 2.6;
+    this._spawnFloatingText(targetPallet.x, targetPallet.y - 30, `SOS +${totalAdded}`, '#fbbf24');
+    this.events.emit('sfx:assign');
+    this.events.emit('hud:toast', `Emergency drop: +${totalAdded} supplies delivered!`);
+    this.events.emit('state:changed', this.getSnapshot());
+    return true;
+  }
+
+  toggleZonePriority(zoneId) {
+    const zone = this.zones.find((z) => z.zoneId === zoneId);
+    if (!zone || zone.completed) return false;
+    zone.priority = zone.priority === 'high' ? 'normal' : 'high';
+    this.events.emit('sfx:pickup');
+    this.events.emit('hud:toast', `${zone.name}: ${zone.priority === 'high' ? 'HIGH PRIORITY' : 'Normal priority'}`);
+    this.events.emit('state:changed', this.getSnapshot());
+    return true;
+  }
+
   update(simDt, realDt, input) {
     this.worldTime += realDt;
     // Ambient crane jib sway stays alive on title screen too.

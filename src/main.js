@@ -112,6 +112,14 @@ function bootstrap() {
       audio.unlock();
       state.orderMaterial(type);
     },
+    orderEmergency() {
+      audio.unlock();
+      state.orderEmergencySupply();
+    },
+    togglePriority(zoneId) {
+      audio.unlock();
+      state.toggleZonePriority(zoneId);
+    },
     clearSelection() {
       state.clearSelection();
     },
