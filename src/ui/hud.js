@@ -111,10 +111,8 @@ export class HUDController {
     this.el.btnGameoverL1.addEventListener('click', () => this.actions.goToLevel(0));
     for (const pill of this.el.levelPills) {
       pill.addEventListener('click', () => {
+        if (pill.disabled) return;
         const levelIndex = Number(pill.dataset.level) || 0;
-        for (const p of this.el.levelPills) {
-          p.classList.toggle('is-active', p === pill);
-        }
         this.actions.selectLevel(levelIndex);
       });
     }
@@ -272,6 +270,31 @@ export class HUDController {
       this.el.carryLabel.textContent = `Carrying ${mat.label} — drop at blue zone`;
     } else {
       this.el.carryPill.classList.add('hidden');
+    }
+
+    // Update sequential level unlock & completion badges on selector pills
+    if (snap.progression && Array.isArray(snap.progression.levels)) {
+      for (const pill of this.el.levelPills) {
+        const idx = Number(pill.dataset.level);
+        const info = snap.progression.levels[idx];
+        if (!info) continue;
+        pill.disabled = !info.unlocked;
+        pill.classList.toggle('is-locked', !info.unlocked);
+        pill.classList.toggle('is-completed', info.completed);
+        pill.classList.toggle('is-active', snap.siteIndex === idx);
+        const baseLabel = pill.dataset.baseLabel || pill.textContent.replace(/\s*(✓|🔒)$/, '');
+        pill.dataset.baseLabel = baseLabel;
+        if (!info.unlocked) {
+          pill.textContent = `${baseLabel} 🔒`;
+          pill.title = `Complete Level ${idx} to unlock`;
+        } else if (info.completed) {
+          pill.textContent = `${baseLabel} ✓`;
+          pill.title = `Best: ${formatClock(info.bestTime)} • $${info.bestCash} (${info.completions}x)`;
+        } else {
+          pill.textContent = baseLabel;
+          pill.title = `Play ${info.name}`;
+        }
+      }
     }
 
     // Overlays

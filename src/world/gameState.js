@@ -12,6 +12,7 @@ import {
 } from './collisionSystem.js';
 import { Particle, FloatingText } from '../entities/particle.js';
 import { getSiteConfig, SITES } from './siteLayout.js';
+import { ProgressStore } from '../core/progressStore.js';
 
 const WORKER_NAMES = ['Sam', 'Maya', 'Leo', 'Tariq', 'Nora', 'Ben', 'Jules', 'Owen', 'Kira'];
 
@@ -19,14 +20,20 @@ const WORKER_NAMES = ['Sam', 'Maya', 'Leo', 'Tariq', 'Nora', 'Ben', 'Jules', 'Ow
  * Authoritative simulation state for the construction site game.
  */
 export class GameState {
-  constructor(eventBus) {
+  constructor(eventBus, progressStore = new ProgressStore()) {
     this.events = eventBus;
+    this.progressStore = progressStore;
     this.siteIndex = 0;
     this.mode = 'title'; // 'title' | 'playing' | 'paused' | 'complete'
-    this.loadSite(0, 'title');
+    this.loadSite(0, 'title', true);
   }
 
-  loadSite(index = 0, mode = 'playing') {
+  loadSite(index = 0, mode = 'playing', force = false) {
+    if (!force && !this.progressStore.isLevelUnlocked(index)) {
+      this.events.emit('sfx:invalid');
+      this.events.emit('hud:toast', `Complete Level ${this.progressStore.unlockedLevel + 1} to unlock this site`);
+      return false;
+    }
     resetEntityIds();
     this.siteIndex = index;
     this.site = getSiteConfig(index);
@@ -651,6 +658,7 @@ export class GameState {
       canHire: this.cash >= this.hireCost && this.workers.length < 8,
       canOrder: this.cash >= GAME.deliveryCost,
       selectedWorker: selected ? selected.getInfoSnapshot() : null,
+      progression: this.progressStore.getSnapshot(SITES),
       tasks,
       taskSummary: {
         completed: completedTasks,
@@ -896,6 +904,13 @@ export class GameState {
 
     if (this.zones.every((z) => z.completed)) {
       this.mode = 'complete';
+      this.progressStore.recordCompletion(
+        this.site.id,
+        this.siteIndex,
+        this.elapsed,
+        this.cash,
+        SITES.length
+      );
       this.events.emit('sfx:siteComplete');
       for (const z of this.zones) {
         this._spawnConfetti(z.x, z.y, 14);
