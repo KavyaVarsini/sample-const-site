@@ -17,6 +17,10 @@ export class HUDController {
     this.toastTimer = 0;
 
     this.el = {
+      siteCard: document.getElementById('hud-site-card'),
+      statusPill: document.getElementById('hud-status-pill'),
+      score: document.getElementById('hud-score'),
+      crewChip: document.getElementById('hud-crew-chip'),
       siteName: document.getElementById('hud-site-name'),
       clock: document.getElementById('hud-clock'),
       phaseLabel: document.getElementById('hud-phase-label'),
@@ -180,6 +184,19 @@ export class HUDController {
     this.el.progressFill.style.width = `${pct}%`;
     this.el.progressTrack.setAttribute('aria-valuenow', String(pct));
 
+    if (this.el.siteCard) {
+      this.el.siteCard.classList.toggle('is-urgent', Boolean(snap.mode === 'playing' && snap.isCriticalTime));
+    }
+    if (this.el.statusPill && snap.projectStatus) {
+      this.el.statusPill.textContent = snap.projectStatus.label;
+      this.el.statusPill.style.background = snap.projectStatus.color;
+    }
+    if (this.el.score && typeof snap.liveScore === 'number') {
+      this.el.score.textContent = String(snap.liveScore);
+    }
+    if (this.el.crewChip && typeof snap.idleWorkers === 'number') {
+      this.el.crewChip.title = `Crew: ${snap.crewCount} total • ${snap.idleWorkers} idle available`;
+    }
     this.el.cash.textContent = `$${snap.cash}`;
     this.el.crew.textContent = String(snap.crewCount);
 
@@ -351,7 +368,7 @@ export class HUDController {
       this.el.ttSummary.textContent = `${snap.taskSummary.completed}/${snap.taskSummary.total}`;
       const blocked = snap.taskSummary.blocked;
       this.el.ttBlocked.classList.toggle('hidden', blocked === 0);
-      this.el.ttBlocked.textContent = `${blocked} WAIT`;
+      this.el.ttBlocked.textContent = `${blocked} BLOCKED`;
     }
 
     const sig = snap.tasks

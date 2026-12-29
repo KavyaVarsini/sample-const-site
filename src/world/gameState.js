@@ -635,6 +635,35 @@ export class GameState {
     const nextSite = SITES[nextIndex];
     const hasNextLevel = this.siteIndex < SITES.length - 1;
     const isTimed = this.timeLimit !== null;
+    const isLowTime = isTimed && this.timeRemaining <= 45 && this.timeRemaining > 20;
+    const isCriticalTime = isTimed && this.timeRemaining <= 20;
+    const idleWorkers = this.workers.filter((w) => w.state === 'idle').length;
+    const totalDeliveries = this.allCrew.reduce((sum, w) => sum + w.deliveriesCompleted, 0);
+    const liveScore = this.lastScore || calculateLevelScore({
+      completedTasks,
+      totalTasks: tasks.length,
+      deliveries: totalDeliveries,
+      specialtyBonuses: this.specialtyBonusCount,
+      cash: this.cash,
+      timeLimit: this.timeLimit,
+      timeRemaining: this.timeRemaining,
+      isTraining: Boolean(this.site.isTraining),
+      invalidAttempts: this.invalidActionCount,
+      wastedUnits: this.wastedUnits,
+    });
+    const projectStatus = this.mode === 'complete'
+      ? { label: 'COMPLETE', color: '#22c55e' }
+      : this.mode === 'gameover'
+        ? { label: 'FAILED', color: '#ef4444' }
+        : isCriticalTime
+          ? { label: 'URGENT', color: '#ef4444' }
+          : materialAlerts.some((a) => a.isCritical)
+            ? { label: 'SHORTAGE', color: '#ef4444' }
+            : tasks.some((t) => t.statusState === 'blocked' && !t.isLocked)
+              ? { label: 'BLOCKED', color: '#f97316' }
+              : this.site.isTraining
+                ? { label: 'TRAINING', color: '#38bdf8' }
+                : { label: 'ON TRACK', color: '#4ade80' };
     return {
       mode: this.mode,
       siteIndex: this.siteIndex,
@@ -650,8 +679,11 @@ export class GameState {
       timeLimit: this.timeLimit,
       timeRemaining: this.timeRemaining,
       isTimed,
-      isLowTime: isTimed && this.timeRemaining <= 45 && this.timeRemaining > 20,
-      isCriticalTime: isTimed && this.timeRemaining <= 20,
+      isLowTime,
+      isCriticalTime,
+      idleWorkers,
+      projectStatus,
+      liveScore: liveScore.total,
       progress: this.overallProgress,
       phaseLabel: this.activePhaseLabel,
       cash: Math.floor(this.cash),

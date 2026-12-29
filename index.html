@@ -15,13 +15,14 @@
       <div id="hud-root" class="hud-layer" aria-live="polite">
         <header class="hud-top">
           <!-- Site Progress & Shift Info -->
-          <section class="hud-card hud-site-card">
+          <section id="hud-site-card" class="hud-card hud-site-card">
             <div class="brand-row">
               <span class="hazard-badge" aria-hidden="true"></span>
               <div>
                 <h1 class="brand-title">SITEWORKS</h1>
                 <p id="hud-site-name" class="site-subtitle">Site 1 — Timber Workshop</p>
               </div>
+              <span id="hud-status-pill" class="project-status-pill">ON TRACK</span>
               <span id="hud-clock" class="shift-clock" title="Shift elapsed time">00:00</span>
             </div>
             <div class="progress-wrap">
@@ -42,7 +43,11 @@
                 <span class="stat-label">BUDGET</span>
                 <strong id="hud-cash">$320</strong>
               </div>
-              <div class="stat-chip" title="Active Crew Size">
+              <div class="stat-chip" title="Live Score">
+                <span class="stat-label">SCORE</span>
+                <strong id="hud-score">0</strong>
+              </div>
+              <div class="stat-chip" id="hud-crew-chip" title="Active Crew Size (idle available)">
                 <span class="stat-label">CREW</span>
                 <strong id="hud-crew">3</strong>
               </div>

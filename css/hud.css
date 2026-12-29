@@ -68,8 +68,25 @@
   white-space: nowrap;
 }
 
-.shift-clock {
+.project-status-pill {
   margin-left: auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #0f172a;
+  background: #4ade80;
+  flex-shrink: 0;
+}
+
+.hud-site-card.is-urgent {
+  border-color: rgba(239, 68, 68, 0.85);
+  animation: mat-pulse 0.9s ease-in-out infinite alternate;
+}
+
+.shift-clock {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 700;
