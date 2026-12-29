@@ -847,6 +847,18 @@ function drawWorker(ctx, worker, worldTime) {
   ctx.fillStyle = worker.isPlayer ? '#dbeafe' : '#f8fafc';
   ctx.fillText(tagText, 4, labelY + 0.5);
 
+  // Subtle fatigue meter under AI workers once fatigue builds up
+  if (!worker.isPlayer && worker.fatigue >= 45) {
+    const fw = 30;
+    const ratio = Math.min(1, worker.fatigue / 100);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    roundRect(ctx, -fw * 0.5, 14, fw, 4, 2);
+    ctx.fill();
+    ctx.fillStyle = worker.isTired ? '#ef4444' : '#f59e0b';
+    roundRect(ctx, -fw * 0.5, 14, fw * ratio, 4, 2);
+    ctx.fill();
+  }
+
   // Tiny role code pill above selected or idle/working AI workers
   if (!worker.isPlayer && (worker.selected || worker.hovered || worker.isHammering)) {
     const roleTag = worker.isHammering && worker.hasSpecialtyFor(worker.workingZone?.materialType)

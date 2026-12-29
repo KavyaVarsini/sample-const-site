@@ -114,6 +114,20 @@ export class Renderer {
     drawGuidedIndicator(ctx, state);           // Layer 7a (training guidance)
     drawEffects(ctx, state);                   // Layer 7b
 
+    // Subtle warm sunlit vignette to frame the site diorama cleanly
+    const vig = ctx.createRadialGradient(
+      WORLD.width * 0.5,
+      WORLD.height * 0.45,
+      WORLD.width * 0.32,
+      WORLD.width * 0.5,
+      WORLD.height * 0.5,
+      WORLD.width * 0.66
+    );
+    vig.addColorStop(0, 'rgba(255, 248, 224, 0)');
+    vig.addColorStop(1, 'rgba(18, 26, 20, 0.22)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+
     ctx.restore();
   }
 }
