@@ -13,6 +13,7 @@ import {
 import { Particle, FloatingText } from '../entities/particle.js';
 import { getSiteConfig, SITES } from './siteLayout.js';
 import { ProgressStore } from '../core/progressStore.js';
+import { calculateLevelScore } from '../core/scoring.js';
 
 const WORKER_NAMES = ['Sam', 'Maya', 'Leo', 'Tariq', 'Nora', 'Ben', 'Jules', 'Owen', 'Kira'];
 
@@ -23,6 +24,9 @@ export class GameState {
   constructor(eventBus, progressStore = new ProgressStore()) {
     this.events = eventBus;
     this.progressStore = progressStore;
+    this.events.on('sfx:invalid', () => {
+      if (this.mode === 'playing') this.invalidActionCount += 1;
+    });
     this.siteIndex = 0;
     this.mode = 'title'; // 'title' | 'playing' | 'paused' | 'complete'
     this.loadSite(0, 'title', true);
@@ -45,6 +49,10 @@ export class GameState {
     this.worldTime = 0;
     this.cash = this.site.startingCash;
     this.hireCount = 0;
+    this.specialtyBonusCount = 0;
+    this.invalidActionCount = 0;
+    this.wastedUnits = 0;
+    this.lastScore = null;
     this.restockTimer = GAME.autoRestockInterval;
     this.truckTimer = 0;
     this.truckActive = false;
@@ -659,6 +667,7 @@ export class GameState {
       canOrder: this.cash >= GAME.deliveryCost,
       selectedWorker: selected ? selected.getInfoSnapshot() : null,
       progression: this.progressStore.getSnapshot(SITES),
+      score: this.lastScore,
       tasks,
       taskSummary: {
         completed: completedTasks,
@@ -904,12 +913,27 @@ export class GameState {
 
     if (this.zones.every((z) => z.completed)) {
       this.mode = 'complete';
+      const totalDeliveries = this.allCrew.reduce((sum, w) => sum + w.deliveriesCompleted, 0);
+      this.lastScore = calculateLevelScore({
+        completedTasks: this.zones.length,
+        totalTasks: this.zones.length,
+        deliveries: totalDeliveries,
+        specialtyBonuses: this.specialtyBonusCount,
+        cash: this.cash,
+        timeLimit: this.timeLimit,
+        timeRemaining: this.timeRemaining,
+        isTraining: Boolean(this.site.isTraining),
+        invalidAttempts: this.invalidActionCount,
+        wastedUnits: this.wastedUnits,
+      });
       this.progressStore.recordCompletion(
         this.site.id,
         this.siteIndex,
         this.elapsed,
         this.cash,
-        SITES.length
+        SITES.length,
+        this.lastScore.total,
+        this.lastScore.stars
       );
       this.events.emit('sfx:siteComplete');
       for (const z of this.zones) {
@@ -1118,6 +1142,9 @@ export class GameState {
 
     actor.carrying = null;
     actor.deliveriesCompleted += 1;
+    if (actor.hasSpecialtyFor(matType)) {
+      this.specialtyBonusCount += 1;
+    }
     this.cash += GAME.deliveryRewardPerBuild;
     this.events.emit('sfx:drop');
     this._spawnDustBurst(actor.x, actor.y, 7, MATERIALS[matType].accent);

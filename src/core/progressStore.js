@@ -68,15 +68,19 @@ export class ProgressStore {
     return this.data.records[siteId] || null;
   }
 
-  recordCompletion(siteId, levelIndex, elapsed, cash, totalLevels = 4) {
+  recordCompletion(siteId, levelIndex, elapsed, cash, totalLevels = 4, score = 0, stars = 0) {
     const prev = this.data.records[siteId];
     const safeElapsed = Math.max(0, Number(elapsed) || 0);
     const safeCash = Math.max(0, Math.floor(Number(cash) || 0));
+    const safeScore = Math.max(0, Math.floor(Number(score) || 0));
+    const safeStars = Math.max(0, Math.min(3, Math.floor(Number(stars) || 0)));
 
     this.data.records[siteId] = {
       completed: true,
       bestTime: prev ? Math.min(prev.bestTime, safeElapsed) : safeElapsed,
       bestCash: prev ? Math.max(prev.bestCash, safeCash) : safeCash,
+      bestScore: prev && typeof prev.bestScore === 'number' ? Math.max(prev.bestScore, safeScore) : safeScore,
+      bestStars: prev && typeof prev.bestStars === 'number' ? Math.max(prev.bestStars, safeStars) : safeStars,
       completions: prev ? prev.completions + 1 : 1,
     };
 

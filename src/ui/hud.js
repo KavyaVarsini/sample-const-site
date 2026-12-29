@@ -85,6 +85,8 @@ export class HUDController {
       btnGameoverL1: document.getElementById('btn-gameover-l1'),
       completeEyebrow: document.getElementById('complete-eyebrow'),
       completeTitle: document.getElementById('complete-title'),
+      completeStars: document.getElementById('complete-stars'),
+      completeScore: document.getElementById('complete-score'),
       completeNextNote: document.getElementById('complete-next-note'),
       completeTasks: document.getElementById('complete-tasks'),
       completeTime: document.getElementById('complete-time'),
@@ -319,6 +321,10 @@ export class HUDController {
       const done = snap.taskSummary ? `${snap.taskSummary.completed}/${snap.taskSummary.total}` : 'ALL';
       this.el.completeEyebrow.textContent = snap.isTraining ? 'TRAINING COMPLETE' : 'INSPECTION PASSED';
       this.el.completeTitle.textContent = `LEVEL ${snap.levelNumber} COMPLETE`;
+      if (snap.score) {
+        this.el.completeStars.textContent = snap.score.starString;
+        this.el.completeScore.textContent = `Score: ${snap.score.total}`;
+      }
       this.el.completeNextNote.textContent = snap.hasNextLevel
         ? `Next: ${snap.nextSiteName}`
         : 'All levels complete! Play again from Level 1.';
