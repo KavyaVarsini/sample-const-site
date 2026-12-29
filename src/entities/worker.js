@@ -37,6 +37,11 @@ export class Worker extends Entity {
     this.selected = false;
     this.hovered = false;
     this.nearBlocker = false;
+    this.stuckTimer = 0;
+    this.rerouteTimer = 0;
+    this.rerouteSide = this.id % 2 === 0 ? 1 : -1;
+    this._lastCheckX = x;
+    this._lastCheckY = y;
     this.tasksCompleted = 0;
     this.deliveriesCompleted = 0;
 
@@ -377,6 +382,20 @@ export class Worker extends Entity {
       }
     }
 
+    // Blocked-path recovery: if stuck on a solid corner, apply a brief perpendicular detour nudge.
+    if (this.rerouteTimer > 0) {
+      this.rerouteTimer = Math.max(0, this.rerouteTimer - dt);
+      const px = -dirY * this.rerouteSide;
+      const py = dirX * this.rerouteSide;
+      dirX = dirX * 0.35 + px * 0.9;
+      dirY = dirY * 0.35 + py * 0.9;
+      const len = Math.hypot(dirX, dirY);
+      if (len > 0.001) {
+        dirX /= len;
+        dirY /= len;
+      }
+    }
+
     const speed = this.moveSpeed;
     const step = Math.min(dist, speed * dt);
     this.x += dirX * step;
@@ -386,6 +405,19 @@ export class Worker extends Entity {
     this.facing = Math.atan2(dirY, dirX);
     this.walkPhase += dt * (this.isPlayer ? 13 : 10 * this.roleMeta.speedMult);
     this.clampToWorld();
+
+    this.stuckTimer += dt;
+    if (this.stuckTimer >= 0.55) {
+      const moved = Math.hypot(this.x - this._lastCheckX, this.y - this._lastCheckY);
+      if (moved < 9 && dist > stopDistance + 12) {
+        this.rerouteTimer = 0.5;
+        this.rerouteSide *= -1;
+      }
+      this._lastCheckX = this.x;
+      this._lastCheckY = this.y;
+      this.stuckTimer = 0;
+    }
+
     return dist - step <= stopDistance;
   }
 

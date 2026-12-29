@@ -4,6 +4,12 @@ import { MaterialPallet } from '../entities/material.js';
 import { BuildZone } from '../entities/buildZone.js';
 import { Worker } from '../entities/worker.js';
 import { SiteBlocker } from '../entities/blocker.js';
+import {
+  buildSiteObstacles,
+  resolveWorldCollisions,
+  findBlockerOnSegment,
+  findSolidAtPoint,
+} from './collisionSystem.js';
 import { Particle, FloatingText } from '../entities/particle.js';
 import { getSiteConfig } from './siteLayout.js';
 
@@ -37,6 +43,8 @@ export class GameState {
     this.pallets = this.site.pallets.map((p) => new MaterialPallet(p));
     this.zones = this.site.zones.map((z) => new BuildZone(z));
     this.blockers = (this.site.blockers || []).map((b) => new SiteBlocker(b));
+    this.obstacles = buildSiteObstacles(this.site);
+    this.lastCollisionStats = { blockerHits: 0, structureHits: 0, palletHits: 0, crowdHits: 0 };
     this.particles = [];
     this.floatingTexts = [];
     this.craneAngle = -0.35;
@@ -221,6 +229,33 @@ export class GameState {
       };
     }
 
+    // Warn clearly when the target zone is temporarily obstructed by a moving blocker.
+    if (zone.obstructedBy) {
+      return {
+        valid: true,
+        warning: true,
+        code: 'obstructed',
+        label: `${actionWord} • WAIT (${zone.obstructedBy.shortLabel})`,
+        color: '#f97316',
+        isReassign,
+        hasSpecialty,
+      };
+    }
+
+    // Caution hint if a moving blocker currently crosses the worker's straight corridor.
+    const pathBlocker = findBlockerOnSegment(worker.x, worker.y, zone.x, zone.y, this.blockers);
+    if (pathBlocker) {
+      return {
+        valid: true,
+        warning: true,
+        code: 'blockedPath',
+        label: `${actionWord} • PATH ${pathBlocker.shortLabel}`,
+        color: '#fbbf24',
+        isReassign,
+        hasSpecialty,
+      };
+    }
+
     const bonusText = hasSpecialty ? ' ★ +35%' : '';
     return {
       valid: true,
@@ -382,7 +417,16 @@ export class GameState {
       }
     }
 
-    // 3. Otherwise move the Foreman and queue interaction (preserving existing controls).
+    // 3. Reject clicking straight inside a solid completed structure or fixed site building.
+    const solid = findSolidAtPoint(worldPt, this.zones, this.obstacles);
+    if (solid) {
+      this._spawnFloatingText(worldPt.x, worldPt.y - 12, 'BLOCKED', '#f97316');
+      this.events.emit('sfx:invalid');
+      this.events.emit('hud:toast', `${solid.label} is solid — pick an open path`);
+      return;
+    }
+
+    // 4. Otherwise move the Foreman and queue interaction (preserving existing controls).
     input.setPointerTarget(worldPt);
     input.interactQueued = true;
   }
@@ -716,12 +760,14 @@ export class GameState {
       this._updateAIWorker(worker, simDt);
     }
 
-    // Guarantee collision-safe separation around every blocker.
-    for (const actor of allCrew) {
-      for (const blocker of this.blockers) {
-        blocker.resolveActorCollision(actor);
-      }
-    }
+    // Resolve all world collisions (crew<->crew, pallets, completed zones, structures, blockers).
+    this.lastCollisionStats = resolveWorldCollisions({
+      actors: allCrew,
+      blockers: this.blockers,
+      pallets: this.pallets,
+      zones: this.zones,
+      obstacles: this.obstacles,
+    });
 
     this._updateEffects(simDt);
 
@@ -788,19 +834,54 @@ export class GameState {
       const zone = this._findNearbyZoneForDrop(p, p.carrying, 26);
       if (zone) {
         this._depositToZone(p, zone);
+        return;
+      }
+
+      // Check for conflicting drop attempts (wrong material or completed zone).
+      const nearbyAnyZone = this.zones.find((z) => z.distanceToEdge(p.x, p.y) <= 56);
+      if (nearbyAnyZone) {
+        if (nearbyAnyZone.completed) {
+          this._spawnFloatingText(nearbyAnyZone.x, nearbyAnyZone.rectY + 8, 'COMPLETE ✓', '#64748b');
+          this.events.emit('sfx:invalid');
+          this.events.emit('hud:toast', `${nearbyAnyZone.name} is already complete`);
+          return;
+        }
+        if (!nearbyAnyZone.wantsSpecificDropoff(p.carrying)) {
+          const needed = nearbyAnyZone.getMissingMaterials().map((m) => m.short).join('/');
+          nearbyAnyZone.errorFlashTimer = 0.3;
+          this._spawnFloatingText(nearbyAnyZone.x, nearbyAnyZone.rectY + 8, `NEEDS ${needed}`, '#f97316');
+          this.events.emit('sfx:invalid');
+          this.events.emit('hud:toast', `${nearbyAnyZone.name} needs ${needed}, not ${MATERIALS[p.carrying].label}`);
+          return;
+        }
+      }
+
+      // Check if player tried picking up while hands are already full.
+      const nearbyPallet = this._findNearbyPallet(p, 24);
+      if (nearbyPallet) {
+        this._spawnFloatingText(p.x, p.y - 26, `FULL (${MATERIALS[p.carrying].short})`, '#f59e0b');
+        this.events.emit('sfx:invalid');
+        this.events.emit('hud:toast', `Hands full (${MATERIALS[p.carrying].label}) — drop at blueprint zone first`);
       }
       return;
     }
 
     const pallet = this._findNearbyPallet(p, 24);
-    if (pallet && pallet.quantity > 0) {
-      const picked = pallet.takeOne();
-      if (picked) {
-        p.carrying = picked;
-        this.events.emit('sfx:pickup');
-        this._spawnDustBurst(pallet.x, pallet.y, 5, MATERIALS[picked].accent);
-        this._spawnFloatingText(p.x, p.y - 26, `+1 ${MATERIALS[picked].label}`, MATERIALS[picked].accent);
-        this.events.emit('state:changed', this.getSnapshot());
+    if (pallet) {
+      if (pallet.quantity > 0) {
+        const picked = pallet.takeOne();
+        if (picked) {
+          p.carrying = picked;
+          this.events.emit('sfx:pickup');
+          this._spawnDustBurst(pallet.x, pallet.y, 5, MATERIALS[picked].accent);
+          this._spawnFloatingText(p.x, p.y - 26, `+1 ${MATERIALS[picked].label}`, MATERIALS[picked].accent);
+          this.events.emit('state:changed', this.getSnapshot());
+        }
+      } else {
+        pallet.pulseTimer = 0.3;
+        this._spawnFloatingText(pallet.x, pallet.y - 26, `EMPTY! ORDER ${pallet.meta.short}`, '#ef4444');
+        this.events.emit('sfx:invalid');
+        this.events.emit('hud:toast', `${pallet.meta.label} pallet is empty — click ${pallet.meta.short} chip to deliver`);
       }
     }
   }
