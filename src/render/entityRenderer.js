@@ -349,18 +349,28 @@ function drawZoneBadge(ctx, zone, meta, isMatch, taskStatus) {
 
   ctx.fillStyle = zone.completed
     ? 'rgba(20, 83, 45, 0.90)'
-    : isMatch
-      ? 'rgba(12, 74, 110, 0.94)'
-      : 'rgba(19, 25, 33, 0.85)';
+    : zone.isLocked
+      ? 'rgba(30, 41, 59, 0.86)'
+      : isMatch
+        ? 'rgba(12, 74, 110, 0.94)'
+        : 'rgba(19, 25, 33, 0.85)';
   roundRect(ctx, bx, by, badgeW, badgeH, 7);
   ctx.fill();
 
   ctx.font = '700 11px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillStyle = zone.completed ? '#bbf7d0' : '#f8fafc';
-  ctx.fillText(zone.completed ? `${zone.name} ✓` : zone.name, cx, by + 15);
+  ctx.fillStyle = zone.completed ? '#bbf7d0' : zone.isLocked ? '#94a3b8' : '#f8fafc';
+  ctx.fillText(zone.completed ? `${zone.name} ✓` : zone.isLocked ? `LOCKED • ${zone.name}` : zone.name, cx, by + 15, badgeW - 10);
 
   if (zone.completed) return;
+
+  if (zone.isLocked) {
+    const reqText = zone.lockedByNames.length > 0 ? `FINISH: ${zone.lockedByNames[0]}` : 'WAIT FOR PREREQ';
+    ctx.font = '700 9px "Consolas", monospace';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(reqText, cx, by + 32, badgeW - 10);
+    return;
+  }
 
   // Compact multi-material requirements line + optional specialist role & crew count
   const matBreakdown = zone.getMaterialBreakdown();

@@ -75,6 +75,14 @@ export class HUDController {
       overlayStart: document.getElementById('overlay-start'),
       overlayPause: document.getElementById('overlay-pause'),
       overlayComplete: document.getElementById('overlay-complete'),
+      overlayGameover: document.getElementById('overlay-gameover'),
+      gameoverTitle: document.getElementById('gameover-title'),
+      gameoverTasks: document.getElementById('gameover-tasks'),
+      gameoverProgress: document.getElementById('gameover-progress'),
+      gameoverCash: document.getElementById('gameover-cash'),
+      gameoverCrew: document.getElementById('gameover-crew'),
+      btnRetryLevel: document.getElementById('btn-retry-level'),
+      btnGameoverL1: document.getElementById('btn-gameover-l1'),
       completeEyebrow: document.getElementById('complete-eyebrow'),
       completeTitle: document.getElementById('complete-title'),
       completeNextNote: document.getElementById('complete-next-note'),
@@ -99,6 +107,8 @@ export class HUDController {
     this.el.btnPauseRestart.addEventListener('click', () => this.actions.restart());
     this.el.btnNextSite.addEventListener('click', () => this.actions.nextSite());
     this.el.btnReplaySite.addEventListener('click', () => this.actions.restart());
+    this.el.btnRetryLevel.addEventListener('click', () => this.actions.restart());
+    this.el.btnGameoverL1.addEventListener('click', () => this.actions.goToLevel(0));
     for (const pill of this.el.levelPills) {
       pill.addEventListener('click', () => {
         const levelIndex = Number(pill.dataset.level) || 0;
@@ -148,13 +158,23 @@ export class HUDController {
     this.events.on('state:loaded', (snap) => this.sync(snap));
     this.events.on('state:changed', (snap) => this.sync(snap));
     this.events.on('state:complete', (snap) => this.sync(snap));
+    this.events.on('state:gameover', (snap) => this.sync(snap));
     this.events.on('hud:toast', (msg) => this.showToast(msg));
   }
 
   sync(snap) {
     const pct = Math.round(snap.progress * 100);
     this.el.siteName.textContent = snap.siteName;
-    this.el.clock.textContent = formatClock(snap.elapsed);
+    if (snap.isTimed && typeof snap.timeRemaining === 'number') {
+      this.el.clock.textContent = formatClock(snap.timeRemaining);
+      this.el.clock.title = 'Time remaining';
+      this.el.clock.classList.toggle('is-low', Boolean(snap.isLowTime));
+      this.el.clock.classList.toggle('is-critical', Boolean(snap.isCriticalTime));
+    } else {
+      this.el.clock.textContent = formatClock(snap.elapsed);
+      this.el.clock.title = 'Shift elapsed time';
+      this.el.clock.classList.remove('is-low', 'is-critical');
+    }
     this.el.phaseLabel.textContent = snap.phaseLabel;
     this.el.progressPct.textContent = `${pct}%`;
     this.el.progressFill.style.width = `${pct}%`;
@@ -258,9 +278,19 @@ export class HUDController {
     this.el.overlayStart.classList.toggle('hidden', snap.mode !== 'title');
     this.el.overlayPause.classList.toggle('hidden', snap.mode !== 'paused');
     this.el.overlayComplete.classList.toggle('hidden', snap.mode !== 'complete');
+    this.el.overlayGameover.classList.toggle('hidden', snap.mode !== 'gameover');
 
     this.el.pauseBtn.setAttribute('aria-pressed', String(snap.mode === 'paused'));
     this.el.pauseBtn.classList.toggle('is-active', snap.mode === 'paused');
+
+    if (snap.mode === 'gameover') {
+      const done = snap.taskSummary ? `${snap.taskSummary.completed}/${snap.taskSummary.total}` : '0/0';
+      this.el.gameoverTitle.textContent = `LEVEL ${snap.levelNumber} FAILED`;
+      this.el.gameoverTasks.textContent = done;
+      this.el.gameoverProgress.textContent = `${pct}%`;
+      this.el.gameoverCash.textContent = `$${snap.cash}`;
+      this.el.gameoverCrew.textContent = String(snap.crewCount);
+    }
 
     if (snap.mode === 'complete') {
       const done = snap.taskSummary ? `${snap.taskSummary.completed}/${snap.taskSummary.total}` : 'ALL';

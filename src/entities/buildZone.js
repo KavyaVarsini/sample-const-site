@@ -11,6 +11,7 @@ export class BuildZone extends Entity {
     id,
     name,
     phase = 1,
+    dependsOn = [],
     materialType = 'concrete',
     materials = null,
     requiredRole = null,
@@ -27,6 +28,9 @@ export class BuildZone extends Entity {
     this.zoneId = id;
     this.name = name;
     this.phase = phase;
+    this.dependsOn = Array.isArray(dependsOn) ? dependsOn : [];
+    this.isLocked = false;
+    this.lockedByNames = [];
     this.requiredRole = requiredRole; // 'mason' | 'electrician' | 'laborer' | null
     this.requiredWorkers = Math.max(1, requiredWorkers);
     this.rectX = x;
@@ -201,6 +205,22 @@ export class BuildZone extends Entity {
       };
     }
 
+    if (this.isLocked) {
+      return {
+        canExecute: false,
+        state: 'locked',
+        code: 'locked',
+        reason: 'LOCKED',
+        color: '#64748b',
+        hasMaterials: false,
+        hasRequiredRole: false,
+        hasMinWorkers: false,
+        presentCount: activeActors.length,
+        locked: true,
+        lockedByNames: this.lockedByNames,
+      };
+    }
+
     if (this.obstructedBy) {
       return {
         canExecute: false,
@@ -301,6 +321,8 @@ export class BuildZone extends Entity {
       maxWorkers: this.maxWorkers,
       progress: this.progress,
       completed: this.completed,
+      isLocked: this.isLocked,
+      lockedByNames: this.lockedByNames,
       statusState: status.state,
       statusCode: status.code,
       statusReason: status.reason,

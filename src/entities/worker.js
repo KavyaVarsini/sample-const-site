@@ -297,9 +297,9 @@ export class Worker extends Entity {
       return priorityBonus + roleReqBonus + specialtyBonus + phaseScore + zone.distanceTo(this) * 0.25;
     };
 
-    // 1. Prefer ready-to-build zones that this worker is eligible to execute!
+    // 1. Prefer unlocked ready-to-build zones that this worker is eligible to execute!
     const readyZone = zones
-      .filter((z) => z.isReadyToBuild && (!z.requiredRole || z.requiredRole === this.role || z.zoneId === this.priorityZoneId))
+      .filter((z) => !z.isLocked && z.isReadyToBuild && (!z.requiredRole || z.requiredRole === this.role || z.zoneId === this.priorityZoneId))
       .sort((a, b) => scoreZone(a) - scoreZone(b))[0];
 
     if (readyZone) {
@@ -308,9 +308,9 @@ export class Worker extends Entity {
       return true;
     }
 
-    // 2. Otherwise haul needed materials from a stocked pallet (any role may haul).
+    // 2. Otherwise haul needed materials from a stocked pallet (skipping locked zones).
     const candidateZones = zones
-      .filter((z) => z.needsMoreMaterial)
+      .filter((z) => !z.isLocked && z.needsMoreMaterial)
       .sort((a, b) => scoreZone(a) - scoreZone(b));
 
     for (const zone of candidateZones) {
@@ -329,7 +329,7 @@ export class Worker extends Entity {
 
     // 3. If nothing else is open, help pair up on a multi-worker ready zone without a strict role lock.
     const helpZone = zones
-      .filter((z) => z.isReadyToBuild && !z.requiredRole)
+      .filter((z) => !z.isLocked && z.isReadyToBuild && !z.requiredRole)
       .sort((a, b) => scoreZone(a) - scoreZone(b))[0];
     if (helpZone) {
       this.targetZone = helpZone;

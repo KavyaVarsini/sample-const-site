@@ -241,6 +241,39 @@
           </div>
         </div>
       </div>
+      <!-- Game Over / Time Up Overlay -->
+      <div id="overlay-gameover" class="overlay-backdrop hidden">
+        <div class="overlay-card overlay-compact">
+          <div class="hazard-stripe hazard-fail"></div>
+          <div class="overlay-body">
+            <p class="overlay-eyebrow">SHIFT EXPIRED</p>
+            <h2 id="gameover-title" class="overlay-title">TIME'S UP</h2>
+            <p class="complete-next-note fail-note">Finish all tasks before the shift timer reaches 00:00.</p>
+            <div class="complete-stats">
+              <div>
+                <span class="stat-label">TASKS</span>
+                <strong id="gameover-tasks">0/4</strong>
+              </div>
+              <div>
+                <span class="stat-label">PROGRESS</span>
+                <strong id="gameover-progress">0%</strong>
+              </div>
+              <div>
+                <span class="stat-label">BUDGET</span>
+                <strong id="gameover-cash">$0</strong>
+              </div>
+              <div>
+                <span class="stat-label">CREW</span>
+                <strong id="gameover-crew">0</strong>
+              </div>
+            </div>
+            <div class="overlay-actions">
+              <button id="btn-retry-level" class="overlay-cta" type="button">Retry Level</button>
+              <button id="btn-gameover-l1" class="overlay-secondary" type="button">Level 1</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="./src/main.js"></script>

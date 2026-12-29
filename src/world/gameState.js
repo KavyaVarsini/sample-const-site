@@ -33,6 +33,8 @@ export class GameState {
     this.mode = mode;
 
     this.elapsed = 0;
+    this.timeLimit = typeof this.site.timeLimit === 'number' ? this.site.timeLimit : null;
+    this.timeRemaining = this.timeLimit;
     this.worldTime = 0;
     this.cash = this.site.startingCash;
     this.hireCount = 0;
@@ -42,6 +44,7 @@ export class GameState {
 
     this.pallets = this.site.pallets.map((p) => new MaterialPallet(p));
     this.zones = this.site.zones.map((z) => new BuildZone(z));
+    this.updateZoneDependencies(false);
     this.blockers = (this.site.blockers || []).map((b) => new SiteBlocker(b));
     this.obstacles = buildSiteObstacles(this.site);
     this.lastCollisionStats = { blockerHits: 0, structureHits: 0, palletHits: 0, crowdHits: 0 };
@@ -177,6 +180,10 @@ export class GameState {
     }
     if (zone.completed) {
       return { valid: false, code: 'completed', label: 'COMPLETE ✓', color: '#64748b' };
+    }
+    if (zone.isLocked) {
+      const req = zone.lockedByNames[0] || 'PREV TASK';
+      return { valid: false, code: 'locked', label: `LOCKED (${req.toUpperCase()})`, color: '#64748b' };
     }
 
     const currentZone = worker.targetZone;
@@ -577,6 +584,29 @@ export class GameState {
     };
   }
 
+  updateZoneDependencies(notify = true) {
+    const unlockedNow = [];
+    for (const zone of this.zones) {
+      const wasLocked = zone.isLocked;
+      if (!zone.dependsOn || zone.dependsOn.length === 0) {
+        zone.isLocked = false;
+        zone.lockedByNames = [];
+        continue;
+      }
+      const blockers = zone.dependsOn
+        .map((id) => this.zones.find((z) => z.zoneId === id))
+        .filter((z) => z && !z.completed);
+      zone.isLocked = blockers.length > 0;
+      zone.lockedByNames = blockers.map((z) => z.name);
+      if (notify && wasLocked && !zone.isLocked && !zone.completed) {
+        unlockedNow.push(zone.name);
+      }
+    }
+    if (unlockedNow.length > 0) {
+      this.events.emit('hud:toast', `Unlocked: ${unlockedNow.join(', ')}`);
+    }
+  }
+
   getSnapshot() {
     const selected = this.getSelectedWorker();
     const nextRole = this.nextHireRole;
@@ -589,6 +619,7 @@ export class GameState {
     const nextIndex = (this.siteIndex + 1) % SITES.length;
     const nextSite = SITES[nextIndex];
     const hasNextLevel = this.siteIndex < SITES.length - 1;
+    const isTimed = this.timeLimit !== null;
     return {
       mode: this.mode,
       siteIndex: this.siteIndex,
@@ -601,6 +632,11 @@ export class GameState {
       guidedObjective: this.getGuidedObjective(),
       availableMaterials: this.pallets.map((p) => p.type),
       elapsed: this.elapsed,
+      timeLimit: this.timeLimit,
+      timeRemaining: this.timeRemaining,
+      isTimed,
+      isLowTime: isTimed && this.timeRemaining <= 45 && this.timeRemaining > 20,
+      isCriticalTime: isTimed && this.timeRemaining <= 20,
       progress: this.overallProgress,
       phaseLabel: this.activePhaseLabel,
       cash: Math.floor(this.cash),
@@ -763,6 +799,15 @@ export class GameState {
     }
 
     this.elapsed += simDt;
+    if (this.timeLimit !== null) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - simDt);
+      if (this.timeRemaining <= 0 && !this.zones.every((z) => z.completed)) {
+        this.mode = 'gameover';
+        this.events.emit('sfx:invalid');
+        this.events.emit('state:gameover', this.getSnapshot());
+        return;
+      }
+    }
     if (this.dragWorkerId !== null && input.isDragging && input.pointerWorld) {
       this.dragPoint = input.pointerWorld;
     } else if (!input.isPointerDown) {
@@ -1111,6 +1156,7 @@ export class GameState {
       this._spawnConfetti(zone.x, zone.y, 18);
       this._spawnFloatingText(zone.x, zone.rectY - 8, `${zone.name} Done! +$${GAME.zoneCompleteBonus}`, '#fde047');
       this.events.emit('hud:toast', `${zone.name} completed (+$${GAME.zoneCompleteBonus})`);
+      this.updateZoneDependencies(true);
       this.events.emit('state:changed', this.getSnapshot());
     }
     return true;

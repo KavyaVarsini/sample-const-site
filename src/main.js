@@ -69,6 +69,13 @@ function bootstrap() {
       input.clearPointerTarget();
       state.loadSite(levelIndex, 'title');
     },
+    goToLevel(levelIndex) {
+      audio.unlock();
+      input.clearPointerTarget();
+      state.loadSite(levelIndex, 'playing');
+      input.setEnabled(true);
+      loop.setPaused(false);
+    },
     togglePause() {
       audio.unlock();
       if (state.mode === 'title' || state.mode === 'complete') return;
