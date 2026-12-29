@@ -33,7 +33,8 @@ export class GameState {
   }
 
   loadSite(index = 0, mode = 'playing', force = false) {
-    if (!force && !this.progressStore.isLevelUnlocked(index)) {
+    const candidate = getSiteConfig(index);
+    if (!force && !candidate.isBonus && !this.progressStore.isLevelUnlocked(index)) {
       this.events.emit('sfx:invalid');
       this.events.emit('hud:toast', `Complete Level ${this.progressStore.unlockedLevel + 1} to unlock this site`);
       return false;

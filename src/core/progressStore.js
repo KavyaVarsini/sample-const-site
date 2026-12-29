@@ -104,7 +104,7 @@ export class ProgressStore {
           id: site.id,
           level: site.level || index + 1,
           name: site.name,
-          unlocked: this.isLevelUnlocked(index),
+          unlocked: Boolean(site.isBonus) || this.isLevelUnlocked(index),
           completed: Boolean(rec && rec.completed),
           bestTime: rec ? rec.bestTime : null,
           bestCash: rec ? rec.bestCash : null,
