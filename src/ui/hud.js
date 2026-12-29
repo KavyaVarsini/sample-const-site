@@ -340,16 +340,29 @@ export class HUDController {
 
     if (snap.mode === 'complete') {
       const done = snap.taskSummary ? `${snap.taskSummary.completed}/${snap.taskSummary.total}` : 'ALL';
-      this.el.completeEyebrow.textContent = snap.isTraining ? 'TRAINING COMPLETE' : 'INSPECTION PASSED';
-      this.el.completeTitle.textContent = `LEVEL ${snap.levelNumber} COMPLETE`;
+      const levels = snap.progression?.levels || [];
+      const totalCampaignScore = levels.reduce((sum, l) => sum + (l.bestScore || 0), 0);
+      const totalCampaignStars = levels.reduce((sum, l) => sum + (l.bestStars || 0), 0);
+      const maxCampaignStars = levels.length * 3;
+      const isCampaignEnd = !snap.hasNextLevel;
+      this.el.completeEyebrow.textContent = isCampaignEnd
+        ? 'CAMPAIGN COMPLETE'
+        : snap.isTraining
+          ? 'TRAINING COMPLETE'
+          : 'INSPECTION PASSED';
+      this.el.completeTitle.textContent = isCampaignEnd
+        ? 'GRAND VICTORY'
+        : `LEVEL ${snap.levelNumber} COMPLETE`;
       if (snap.score) {
         this.el.completeStars.textContent = snap.score.starString;
-        this.el.completeScore.textContent = `Score: ${snap.score.total}`;
+        this.el.completeScore.textContent = isCampaignEnd
+          ? `Stage: ${snap.score.total} • Campaign: ${totalCampaignScore} (${totalCampaignStars}/${maxCampaignStars}★)`
+          : `Score: ${snap.score.total}`;
       }
       this.el.completeNextNote.textContent = snap.hasNextLevel
         ? `Next: ${snap.nextSiteName}`
-        : 'All levels complete! Play again from Level 1.';
-      this.el.btnNextSite.textContent = snap.hasNextLevel ? 'Next Level' : 'Play Level 1';
+        : 'All construction stages conquered! Replay any level from the menu.';
+      this.el.btnNextSite.textContent = snap.hasNextLevel ? 'Next Level' : 'Replay Campaign';
       this.el.completeTasks.textContent = done;
       this.el.completeTime.textContent = formatClock(snap.elapsed);
       this.el.completeCash.textContent = `$${snap.cash}`;
